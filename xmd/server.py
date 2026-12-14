@@ -825,6 +825,10 @@ def main() -> int:
     store = EventStore()
     hub = EventHub()
     session = f"live-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+    # a fresh (ephemeral) host with XMD_SEED_DEMO=1 boots a clearly-labelled
+    # DEMO session so the UI is never empty on first visit — never shown as LIVE
+    fresh_store = store.conn.execute(
+        "SELECT COUNT(*) FROM events").fetchone()[0] == 0
 
     fs_w = FsWatcher(store, hub, session)
     pr = ProcessPoller(store, hub, session)
@@ -847,6 +851,11 @@ def main() -> int:
           "payload": {"port": args.port}}
     ev["event_id"] = store.insert(ev)
     hub.publish(ev)
+
+    if fresh_store and os.environ.get("XMD_SEED_DEMO") == "1":
+        demo_session = seed_demo_events(store, hub)
+        print(f"seeded demo session {demo_session} (XMD_SEED_DEMO=1)",
+              flush=True)
 
     server = ThreadingHTTPServer((args.host, args.port), XmdHandler)
     print(f"XMD LIVE WORKSPACE listening on {args.host}:{args.port} "
