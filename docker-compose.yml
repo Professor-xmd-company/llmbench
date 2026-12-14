@@ -1,0 +1,70 @@
+# LLM Trading Benchmark — containerized deployment (Phase 7)
+#
+# `docker compose up -d` starts:
+#   gateway   → ABIDES market, http://localhost:8711
+#   dashboard → auto-refreshing UI, http://localhost:8788
+#
+# Volumes persist market logs, decisions.db and benchmark results across
+# restarts.  API keys live in ./.env (gitignored) — see .env.example.
+#
+# The benchmark itself was developed and TESTED natively in this workspace
+# (docker unavailable on the dev host); these files are provided for
+# deployment elsewhere.
+
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.gateway
+    image: llmbench-gateway:latest
+    container_name: llmbench-gateway
+    ports:
+      - "8711:8711"
+    volumes:
+      - ./data:/app/data
+      - ./config:/app/config
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8711/health',timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.bots
+    image: llmbench-bots:latest
+    container_name: llmbench-dashboard
+    ports:
+      - "8788:8788"
+    volumes:
+      - ./data:/app/data
+      - ./config:/app/config
+      - ./.env:/app/.env:ro
+    environment:
+      LLMBENCH_GATEWAY: http://gateway:8711
+      LLMBENCH_DASH_PORT: "8788"
+    depends_on:
+      gateway:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # One-shot benchmark run:  docker compose run --rm bots \
+  #     python lumibot_side/run_benchmark.py --mode shared
+  bots:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.bots
+    image: llmbench-bots:latest
+    profiles: ["run"]
+    volumes:
+      - ./data:/app/data
+      - ./config:/app/config
+      - ./.env:/app/.env:ro
+    environment:
+      LLMBENCH_GATEWAY: http://gateway:8711
+    depends_on:
+      - gateway
+    command: ["python", "-u", "lumibot_side/run_benchmark.py", "--mode", "shared"]

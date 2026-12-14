@@ -1,0 +1,33 @@
+# ABIDES market settings for the LLM trading benchmark.
+# Everything is simulated: no real money, broker or exchange.
+
+symbol: ABM                 # ticker simulated by ABIDES
+start_price: 1000.0         # starting fundamental price in dollars (oracle r_bar, stored as cents)
+start_date: "20210205"      # date of the first simulated session (YYYYMMDD)
+end_time: "16:00:00"        # session close time; kernel stops 1 minute later
+seed: 42                    # base random seed
+seed_mode: increment        # increment = seed+day_index per session (varied, reproducible) | fixed
+
+agents:
+  noise: 1000               # number of noise agents (rmsc04 default 1000)
+  value: 102                # number of value agents  (rmsc04 default 102)
+  momentum: 12              # number of momentum agents (rmsc04 default 12)
+  market_makers: 2          # informational: rmsc04 template always creates 2 adaptive MMs
+
+starting_cash: 10000000     # starting cash of background agents, in cents ($100,000)
+
+latency:
+  type: deterministic       # deterministic | no_latency  (ABIDES LatencyModel)
+  scale: 1.0                # multiply all pairwise latencies by this factor
+
+fees:                       # charged to BENCHMARK BOT accounts only (ABIDES has no native fee model).
+  per_share_cents: 1        # flat fee per share filled, in cents
+  bps_of_notional: 0        # additional fee in basis points of fill notional
+
+logging:
+  exchange_log_orders: true # exchange logs every order/execution event (trade tape)
+  book_logging: true        # exchange snapshots the L2 book on every change
+  book_log_depth: 10        # depth kept in snapshots
+
+continuous:
+  days: 30                  # simulated sessions available (tests used 3)

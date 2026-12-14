@@ -1,0 +1,24 @@
+# ABIDES gateway image (Phase 7).  Build context = project root.
+# NOTE: written and config-checked on a host WITHOUT docker; native runs are
+# the tested path (see README "Limitations").
+FROM python:3.9-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+
+# Clone ABIDES (same repo/commit family as the native install)
+RUN git clone --depth 1 https://github.com/jpmorganchase/abides-jpmc-public.git /abides
+
+# Pinned deps validated natively (no gym / no ray — they break the build)
+COPY docker/requirements-abides.txt /tmp/requirements-abides.txt
+RUN pip install --no-cache-dir -r /tmp/requirements-abides.txt
+
+# Install ABIDES packages without their own (gym/ray) requirements
+RUN pip install --no-cache-dir --no-deps -e /abides/abides-core -e /abides/abides-markets
+
+WORKDIR /app
+COPY abides_side /app/abides_side
+COPY config /app/config
+
+EXPOSE 8711
+CMD ["python", "-u", "abides_side/run_gateway.py", "--port", "8711"]

@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>LLM Trading Benchmark</title>
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --border:#30363d; --fg:#e6edf3;
+          --muted:#8b949e; --accent:#58a6ff; --green:#3fb950; --red:#f85149;
+          --amber:#d29922; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font:14px/1.45 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; }
+  header { display:flex; align-items:center; gap:16px; padding:14px 22px;
+           border-bottom:1px solid var(--border); background:var(--panel);
+           position:sticky; top:0; z-index:5; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; font-weight:650; }
+  .dot { width:9px; height:9px; border-radius:50%; display:inline-block;
+         background:var(--muted); margin-right:6px; }
+  .dot.ok { background:var(--green); } .dot.bad { background:var(--red); }
+  nav { display:flex; gap:6px; margin-left:auto; flex-wrap:wrap; }
+  nav button { background:transparent; color:var(--muted); border:1px solid var(--border);
+               padding:6px 13px; border-radius:16px; cursor:pointer; font-size:13px; }
+  nav button.active { color:var(--fg); border-color:var(--accent); background:#1f2937; }
+  main { padding:18px 22px; max-width:1280px; margin:0 auto; }
+  section { display:none; } section.active { display:block; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr));
+           gap:12px; margin-bottom:16px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:8px;
+          padding:12px 14px; }
+  .card .k { color:var(--muted); font-size:12px; text-transform:uppercase;
+             letter-spacing:.04em; }
+  .card .v { font-size:22px; font-weight:650; margin-top:4px; }
+  .card .s { color:var(--muted); font-size:12px; margin-top:2px; }
+  table { width:100%; border-collapse:collapse; background:var(--panel);
+          border:1px solid var(--border); border-radius:8px; overflow:hidden; }
+  th,td { padding:8px 11px; text-align:left; border-bottom:1px solid var(--border);
+          font-size:13px; }
+  th { color:var(--muted); font-weight:600; background:#1c2128; font-size:12px;
+       text-transform:uppercase; letter-spacing:.03em; }
+  tr:last-child td { border-bottom:none; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:11px;
+           font-weight:600; }
+  .b-ok { background:#1f6f31; color:#d1ffd9; } .b-hold { background:#3a3f4b; color:#c9d1d9; }
+  .b-err { background:#6e1a17; color:#ffd7d5; } .b-warn { background:#5c4405; color:#ffe8a3; }
+  .chartbox { background:var(--panel); border:1px solid var(--border); border-radius:8px;
+              padding:14px; margin-bottom:16px; }
+  .chartbox h3 { margin:0 0 10px; font-size:13px; color:var(--muted);
+                 text-transform:uppercase; letter-spacing:.04em; }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted);
+            margin-top:6px; }
+  .legend i { width:14px; height:3px; display:inline-block; margin-right:5px;
+              vertical-align:middle; border-radius:2px; }
+  .muted { color:var(--muted); }
+  .row { display:flex; gap:16px; flex-wrap:wrap; }
+  .row > * { flex:1; min-width:320px; }
+  a.dl { color:var(--accent); text-decoration:none; font-size:13px; margin-right:14px; }
+  a.dl:hover { text-decoration:underline; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; }
+  #updated { font-size:12px; color:var(--muted); }
+  .reason { color:var(--muted); max-width:340px; overflow:hidden;
+            text-overflow:ellipsis; white-space:nowrap; display:inline-block;
+            vertical-align:bottom; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LLM Trading Benchmark</h1>
+  <span id="gwstat"><span class="dot"></span><span class="muted">gateway…</span></span>
+  <span id="updated"></span>
+  <nav id="tabs">
+    <button data-tab="leader" class="active">Leaderboard</button>
+    <button data-tab="equity">Equity</button>
+    <button data-tab="market">Market</button>
+    <button data-tab="decisions">Decisions</button>
+    <button data-tab="health">Health</button>
+  </nav>
+</header>
+<main>
+
+<section id="leader" class="active">
+  <div class="cards" id="leader-cards"></div>
+  <table id="leader-table">
+    <thead><tr>
+      <th>#</th><th>Bot</th><th>Type</th><th>Mode</th>
+      <th class="num">Equity ($)</th><th class="num">Cash ($)</th>
+      <th class="num">Position</th><th class="num">Fills</th>
+      <th class="num">Buys</th><th class="num">Sells</th>
+      <th class="num">Return</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+  <p class="muted" style="margin-top:10px">Same starting cash, symbol, interval and
+  risk path for every bot. Shared mode: all bots trade one book (cross-bot fills
+  possible). Isolated mode: one same-seed market per bot (no interaction).</p>
+</section>
+
+<section id="equity">
+  <div class="chartbox"><h3>Equity curves ($)</h3><div id="eq-chart"></div>
+    <div class="legend" id="eq-legend"></div></div>
+  <div class="chartbox"><h3>Market mid price (¢)</h3><div id="px-chart"></div></div>
+</section>
+
+<section id="market">
+  <div class="cards" id="mkt-cards"></div>
+  <div class="row">
+    <div class="chartbox"><h3>Recent bars (last 80 × 1m)</h3>
+      <div id="bar-chart"></div></div>
+    <div>
+      <h3 style="color:var(--muted);font-size:13px;text-transform:uppercase">Accounts</h3>
+      <table id="acct-table"><thead><tr><th>Account</th>
+        <th class="num">Cash ($)</th><th>Positions</th></tr></thead><tbody></tbody></table>
+      <h3 style="color:var(--muted);font-size:13px;text-transform:uppercase;margin-top:16px">
+        Latest fills</h3>
+      <table id="fill-table"><thead><tr><th>Time</th><th>Account</th><th>Side</th>
+        <th class="num">Qty</th><th class="num">Price</th></tr></thead><tbody></tbody></table>
+    </div>
+  </div>
+</section>
+
+<section id="decisions">
+  <div class="cards" id="dec-cards"></div>
+  <table id="dec-table">
+    <thead><tr><th>ID</th><th>Sim/Wall</th><th>Bot</th><th>Iter</th><th>Att</th>
+      <th>Status</th><th>Action</th><th class="num">Qty</th>
+      <th class="num">Conf</th><th>Note</th><th>Reasoning</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</section>
+
+<section id="health">
+  <div class="cards" id="health-cards"></div>
+  <div class="chartbox">
+    <h3>Exports (CSV)</h3>
+    <a class="dl" href="/api/export/equity" download>equity.csv</a>
+    <a class="dl" href="/api/export/prices" download>prices.csv</a>
+    <a class="dl" href="/api/export/decisions" download>decisions.csv</a>
+    <a class="dl" href="/api/export/fills" download>fills.csv</a>
+  </div>
+  <div class="chartbox"><h3>Processes</h3><div id="procs" class="mono"></div></div>
+</section>
+
+</main>
+<script>
+const COLORS = ["#58a6ff","#3fb950","#d29922","#f85149","#bc8cff","#39c5cf","#ff7b72","#a5d6ff"];
+const $ = s => document.querySelector(s);
+const fmt = (x, d=2) => x===null||x===undefined||x==="" ? "—" :
+  Number(x).toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d});
+const esc = s => String(s??"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+// ---- tabs ----
+document.getElementById("tabs").addEventListener("click", e=>{
+  const b = e.target.closest("button"); if(!b) return;
+  document.querySelectorAll("nav button").forEach(x=>x.classList.remove("active"));
+  b.classList.add("active");
+  document.querySelectorAll("section").forEach(s=>s.classList.remove("active"));
+  document.getElementById(b.dataset.tab).classList.add("active");
+  refresh();
+});
+
+// ---- tiny SVG line chart ----
+function lineChart(el, seriesList, opts={}) {
+  const W = 900, H = opts.h || 240, PAD = {l:64,r:14,t:10,b:24};
+  const all = seriesList.flatMap(s=>s.points.map(p=>p.y)).filter(y=>y!==null&&!isNaN(y));
+  if(!all.length){ el.innerHTML = '<div class="muted">no data yet</div>'; return; }
+  let ymin = Math.min(...all), ymax = Math.max(...all);
+  if (ymin===ymax){ ymin-=1; ymax+=1; }
+  const n = Math.max(...seriesList.map(s=>s.points.length));
+  const X = i => PAD.l + (W-PAD.l-PAD.r) * (n<=1?0:i/(n-1));
+  const Y = v => PAD.t + (H-PAD.t-PAD.b) * (1-(v-ymin)/(ymax-ymin));
+  let g = "";
+  // gridlines + y labels
+  for(let k=0;k<=4;k++){
+    const v = ymin+(ymax-ymin)*k/4, y = Y(v);
+    g += `<line x1="${PAD.l}" y1="${y}" x2="${W-PAD.r}" y2="${y}" stroke="#21262d"/>`;
+    g += `<text x="${PAD.l-8}" y="${y+4}" fill="#8b949e" font-size="11" text-anchor="end">${fmt(v, opts.dec??0)}</text>`;
+  }
+  seriesList.forEach((s,si)=>{
+    const c = COLORS[si%COLORS.length];
+    const d = s.points.map((p,i)=>`${i?"L":"M"}${X(i).toFixed(1)},${Y(p.y).toFixed(1)}`).join("");
+    g += `<path d="${d}" fill="none" stroke="${c}" stroke-width="2"/>`;
+  });
+  // x labels (first/mid/last times)
+  const xs = seriesList[0].points;
+  [0, Math.floor((xs.length-1)/2), xs.length-1].forEach(i=>{
+    if(i<0||!xs[i]) return;
+    g += `<text x="${X(i)}" y="${H-6}" fill="#8b949e" font-size="10" text-anchor="middle">${esc((xs[i].x||"").slice(11,19)||xs[i].x||"")}</text>`;
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:${H}px">${g}</svg>`;
+}
+
+function barChart(el, bars) {
+  if(!bars || !bars.length){ el.innerHTML = '<div class="muted">no bars yet</div>'; return; }
+  const W=560,H=240,PAD={l:60,r:10,t:10,b:22};
+  const closes = bars.map(b=>b.close), opens = bars.map(b=>b.open);
+  let ymin=Math.min(...closes,...opens), ymax=Math.max(...closes,...opens);
+  if(ymin===ymax){ymin-=1;ymax+=1;}
+  const n=bars.length, bw=Math.max(2,(W-PAD.l-PAD.r)/n-2);
+  const X=i=>PAD.l+(W-PAD.l-PAD.r)*i/n;
+  const Y=v=>PAD.t+(H-PAD.t-PAD.b)*(1-(v-ymin)/(ymax-ymin));
+  let g="";
+  for(let k=0;k<=4;k++){
+    const v=ymin+(ymax-ymin)*k/4,y=Y(v);
+    g+=`<line x1="${PAD.l}" y1="${y}" x2="${W-PAD.r}" y2="${y}" stroke="#21262d"/>`;
+    g+=`<text x="${PAD.l-6}" y="${y+4}" fill="#8b949e" font-size="10" text-anchor="end">${fmt(v,0)}</text>`;
+  }
+  bars.forEach((b,i)=>{
+    const up=b.close>=b.open, col=up?"#3fb950":"#f85149";
+    const x=X(i), y1=Y(Math.max(b.open,b.close)), y2=Y(Math.min(b.open,b.close));
+    g+=`<rect x="${x}" y="${y1}" width="${bw}" height="${Math.max(1,y2-y1)}" fill="${col}" opacity="0.85"/>`;
+  });
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:${H}px">${g}</svg>`;
+}
+
+function badge(st){
+  const m = {ok:"b-ok", hold:"b-hold", rate_limited:"b-warn",
+             invalid:"b-err", error:"b-err", risk_rejected:"b-warn"};
+  return `<span class="badge ${m[st]||"b-hold"}">${esc(st)}</span>`;
+}
+function sideBadge(side){
+  const buy = String(side).toUpperCase()==="BUY";
+  return `<span class="badge ${buy?"b-ok":"b-err"}">${buy?"BUY":"SELL"}</span>`;
+}
+
+// ---- data fetchers ----
+async function j(u){ const r = await fetch(u); return r.json(); }
+
+async function loadLeader(){
+  const d = await j("/api/summary");
+  const lb = d.leaderboard || [];
+  const eq = lb.map(b=>b.equity ?? b.live_cash ?? 0);
+  const best = eq.length?Math.max(...eq):0, worst = eq.length?Math.min(...eq):0;
+  $("#leader-cards").innerHTML = `
+    <div class="card"><div class="k">Bots</div><div class="v">${lb.length}</div>
+      <div class="s">tracked in results</div></div>
+    <div class="card"><div class="k">Best equity</div><div class="v">$${fmt(best,0)}</div>
+      <div class="s">leader</div></div>
+    <div class="card"><div class="k">Worst equity</div><div class="v">$${fmt(worst,0)}</div>
+      <div class="s">trailing</div></div>
+    <div class="card"><div class="k">Updated</div>
+      <div class="v" style="font-size:14px">${esc((d.updated_at||"").slice(11,19))} UTC</div>
+      <div class="s">auto-refresh 5s</div></div>`;
+  const tb = $("#leader-table tbody");
+  tb.innerHTML = lb.map((b,i)=>{
+    const start = b.start_equity || 100000;
+    const e = b.equity ?? b.live_cash;
+    const ret = e!=null ? ((e-start)/start*100) : null;
+    return `<tr>
+      <td>${i+1}</td><td><b>${esc(b.bot)}</b></td><td>${esc(b.type||"—")}</td>
+      <td>${esc(b.mode||"—")}</td>
+      <td class="num">${fmt(e)}</td>
+      <td class="num">${fmt(b.cash ?? b.live_cash)}</td>
+      <td class="num">${b.position_qty ?? esc(JSON.stringify(b.live_positions||"—"))}</td>
+      <td class="num">${b.fills ?? "—"}</td><td class="num">${b.buy_fills ?? "—"}</td>
+      <td class="num">${b.sell_fills ?? "—"}</td>
+      <td class="num" style="color:${ret>=0?"var(--green)":"var(--red)"}">
+        ${ret==null?"—":(ret>=0?"+":"")+fmt(ret,2)+"%"}</td></tr>`;
+  }).join("") || `<tr><td colspan="11" class="muted">no results yet — run a benchmark</td></tr>`;
+}
+
+async function loadEquity(){
+  const d = await j("/api/equity");
+  const rows = d.equity || [];
+  const bots = [...new Set(rows.map(r=>r.bot))];
+  const series = bots.map(b=>({
+    name:b,
+    points: rows.filter(r=>r.bot===b)
+      .map(r=>({x:r.time||"", y:Number(r.equity)}))
+  }));
+  lineChart($("#eq-chart"), series, {dec:0});
+  $("#eq-legend").innerHTML = series.map((s,i)=>
+    `<span><i style="background:${COLORS[i%COLORS.length]}"></i>${esc(s.name)}</span>`).join("");
+  const pr = d.prices || [];
+  lineChart($("#px-chart"), [{name:"mid",
+    points: pr.map(r=>({x:r.time||"", y:Number(r.mid_cents)}))}], {dec:0});
+}
+
+async function loadMarket(){
+  const d = await j("/api/market");
+  const gw = $("#gwstat");
+  if(d.connected){
+    gw.innerHTML = `<span class="dot ok"></span>gateway: sim ${esc(d.time_label||"")} · day ${d.day_index}`;
+  } else {
+    gw.innerHTML = `<span class="dot bad"></span><span class="muted">gateway offline (last results shown)</span>`;
+  }
+  const m = d.market || {};
+  $("#mkt-cards").innerHTML = `
+    <div class="card"><div class="k">Last</div>
+      <div class="v">${fmt((m.last_trade_cents||0)/100)}</div>
+      <div class="s">spread ¢${m.spread_cents ?? "—"}</div></div>
+    <div class="card"><div class="k">Bid</div>
+      <div class="v">${fmt((m.bid_cents||0)/100)}</div>
+      <div class="s">size ${m.bid_size ?? "—"}</div></div>
+    <div class="card"><div class="k">Ask</div>
+      <div class="v">${fmt((m.ask_cents||0)/100)}</div>
+      <div class="s">size ${m.ask_size ?? "—"}</div></div>
+    <div class="card"><div class="k">Volume</div>
+      <div class="v">${(m.volume_today||0).toLocaleString()}</div>
+      <div class="s">shares today</div></div>
+    <div class="card"><div class="k">Session</div>
+      <div class="v" style="font-size:16px">${d.session&&d.session.is_open?"OPEN":"CLOSED"}</div>
+      <div class="s">${d.session?esc((d.session.next_open_label||"").slice(11,19)||""):""}</div></div>
+    <div class="card"><div class="k">Fills</div>
+      <div class="v">${d.fills_total ?? (d.prices?d.prices.length:0)}</div>
+      <div class="s">${d.connected?"total in gateway":"(offline)"}</div></div>`;
+  barChart($("#bar-chart"), d.bars || d.prices || []);
+  const accts = d.accounts || {};
+  $("#acct-table tbody").innerHTML = Object.entries(accts).map(([k,v])=>`
+    <tr><td><b>${esc(k)}</b></td><td class="num">${fmt(v.cash_usd)}</td>
+    <td class="mono">${esc(JSON.stringify(v.positions||{}))}</td></tr>`).join("")
+    || `<tr><td colspan="3" class="muted">${d.connected?"no accounts":"offline"}</td></tr>`;
+  try{
+    const f = await j("/api/fills");
+    const rows = (f.fills||[]).slice(0,15);
+    $("#fill-table tbody").innerHTML = rows.map(x=>`
+      <tr><td class="mono">${esc(String(x.time_ns?new Date(x.time_ns/1e6).toISOString().slice(11,19):""))}</td>
+      <td>${esc(x.account)}</td><td>${sideBadge(x.side)}</td>
+      <td class="num">${x.quantity}</td><td class="num">${fmt(x.price_usd)}</td></tr>`).join("")
+      || `<tr><td colspan="5" class="muted">no fills yet</td></tr>`;
+  }catch(e){}
+}
+
+async function loadDecisions(){
+  const d = await j("/api/decisions");
+  const s = d.summary || {total:0, by_status:{}};
+  const bs = s.by_status || {};
+  $("#dec-cards").innerHTML = `
+    <div class="card"><div class="k">Total decisions</div><div class="v">${s.total}</div>
+      <div class="s">logged attempts</div></div>
+    ${Object.entries(bs).map(([k,v])=>`
+      <div class="card"><div class="k">${esc(k)}</div><div class="v">${v}</div>
+      <div class="s">${badge(k)}</div></div>`).join("")}`;
+  $("#dec-table tbody").innerHTML = (d.rows||[]).map(r=>`
+    <tr><td>${r.id}</td><td class="mono">${esc((r.wall||"").slice(11,19))}</td>
+    <td>${esc(r.bot)}</td><td>${r.iteration??"—"}</td><td>${r.attempt??"—"}</td>
+    <td>${badge(r.status)}</td><td>${esc(r.action||"—")}</td>
+    <td class="num">${r.quantity??"—"}</td><td class="num">${r.confidence??"—"}</td>
+    <td><span class="reason mono" title="${esc(r.risk_note||r.error||"")}">${esc(r.risk_note||r.error||"")}</span></td>
+    <td><span class="reason" title="${esc(r.reasoning||"")}">${esc(r.reasoning||"")}</span></td></tr>`).join("")
+    || `<tr><td colspan="11" class="muted">no decisions logged yet</td></tr>`;
+}
+
+async function loadHealth(){
+  const d = await j("/api/health");
+  const g = d.gateway||{}, db = d.decision_db||{};
+  $("#health-cards").innerHTML = `
+    <div class="card"><div class="k">Gateway</div>
+      <div class="v" style="color:${g.ok?"var(--green)":"var(--red)"}">${g.ok?"UP":"DOWN"}</div>
+      <div class="s mono">${esc(g.url||"")}</div></div>
+    <div class="card"><div class="k">Dashboard</div>
+      <div class="v" style="color:var(--green)">UP</div>
+      <div class="s">port ${d.dashboard?d.dashboard.port:""}</div></div>
+    <div class="card"><div class="k">Decision DB</div>
+      <div class="v">${db.rows??0}</div><div class="s">rows</div></div>
+    <div class="card"><div class="k">Checked</div>
+      <div class="v" style="font-size:14px">${esc((d.checked_at||"").slice(11,19))} UTC</div>
+      <div class="s">server time</div></div>`;
+  $("#procs").innerHTML = (d.processes||[]).map(p=>`<div>${esc(p)}</div>`).join("")
+    || '<div class="muted">no matching processes found</div>';
+}
+
+async function refresh(){
+  try{
+    await Promise.all([loadLeader(), loadEquity(), loadMarket(),
+                       loadDecisions(), loadHealth()]);
+    $("#updated").textContent = "updated " + new Date().toLocaleTimeString();
+  }catch(e){
+    $("#updated").textContent = "refresh error: " + e;
+  }
+}
+refresh();
+setInterval(refresh, 5000);
+
+// deep-link: /#equity, /#market, /#decisions, /#health opens that tab
+(function(){
+  const t = (location.hash||"").replace("#","");
+  if(!t) return;
+  const btn = document.querySelector(`nav button[data-tab="${t}"]`);
+  if(btn) btn.click();
+})();
+</script>
+</body>
+</html>

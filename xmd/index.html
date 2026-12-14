@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<title>XMD LIVE WORKSPACE</title>
+<link rel="stylesheet" href="/style.css"/>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23BD8758'/><path d='M9 9l14 14M23 9L9 23' stroke='%231B1C19' stroke-width='3.5'/></svg>"/>
+</head>
+<body>
+<div class="ambient"></div>
+
+<!-- ============================================================ TOP BAR -->
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark"></div>
+    <h1>XMD <span>LIVE</span> WORKSPACE</h1>
+    <div class="project">llmbench — LLM Trading Benchmark</div>
+  </div>
+  <div class="status-pills">
+    <div class="pill" id="pill-conn"><span class="dot"></span><span class="lbl">connecting</span></div>
+    <div class="pill" id="pill-mode"><span class="dot"></span><span class="lbl">LIVE</span></div>
+    <div class="pill paused" title="Trading benchmark remains paused until START"><span class="dot"></span><span class="lbl">benchmark paused</span></div>
+    <div class="pill" id="pill-events"><span class="dot"></span><span class="lbl">0 events</span></div>
+  </div>
+  <div class="spacer"></div>
+  <label class="search" title="Search files & components">
+    <svg viewBox="0 0 24 24" width="14" height="14" stroke="#858477" fill="none" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <input id="search" type="text" placeholder="Search files, components…" autocomplete="off"/>
+    <kbd>/</kbd>
+  </label>
+  <button class="icon-btn" id="btn-fit" title="Fit environment to view">
+    <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+  </button>
+  <button class="icon-btn" id="btn-runtime" title="Runtime / terminal">
+    <svg viewBox="0 0 24 24"><path d="M5 7l5 5-5 5M12 17h7"/></svg>
+  </button>
+  <button class="icon-btn" id="btn-motion" title="Toggle reduced motion">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>
+  </button>
+  <button class="icon-btn" id="btn-replay" title="Replay recorded sessions">
+    <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v5h5"/></svg>
+  </button>
+</header>
+
+<!-- ============================================================ WORKSPACE -->
+<div class="workspace">
+  <div class="canvas-wrap" id="canvas-wrap">
+    <canvas id="graph"></canvas>
+    <div class="mode-badge">ENV · <b id="mode-label">LIVE</b></div>
+    <div class="activity-feed" id="feed"></div>
+    <div class="canvas-hud">
+      <div class="hud-chip" id="hud-zoom-in">＋ Zoom</div>
+      <div class="hud-chip" id="hud-zoom-out">－ Zoom</div>
+      <div class="hud-chip" id="hud-fit">⤢ Fit</div>
+      <div class="hud-chip" id="hud-term">▸ Runtime</div>
+    </div>
+    <div class="legend">
+      <div><i style="background:#BD8758"></i>component / service</div>
+      <div><i style="background:#898E70"></i>directory</div>
+      <div><i style="background:#B5B0A3"></i>file</div>
+      <div><i style="background:#D0A05E"></i>process</div>
+      <div><i style="background:#8BA184"></i>test / success</div>
+      <div><i style="background:#C47865"></i>failure</div>
+    </div>
+
+    <!-- runtime dock (desktop) -->
+    <div class="runtime-dock" id="runtime-dock">
+      <div class="term">
+        <div class="term-head">
+          <span class="lamp" id="term-lamp"></span>
+          <span>RUNTIME · real command events</span>
+          <span style="margin-left:auto" id="term-meta"></span>
+        </div>
+        <div class="term-body" id="term-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- contextual inspector -->
+  <aside class="inspector closed" id="inspector">
+    <div class="insp-head">
+      <div class="glyph" id="insp-glyph">◇</div>
+      <div class="ttl">
+        <h2 id="insp-title">Inspector</h2>
+        <p id="insp-sub">select an object</p>
+      </div>
+      <button class="icon-btn close" id="insp-close">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="insp-body" id="insp-body"></div>
+  </aside>
+</div>
+
+<!-- ============================================================ TIMELINE -->
+<div class="timeline" id="timeline">
+  <div class="replay-ctl" id="replay-ctl">
+    <span class="rl-label">◈ REPLAY</span>
+    <select id="replay-session"><option value="">select session…</option></select>
+    <button class="hud-chip" id="rp-play">▶ Play</button>
+    <button class="hud-chip" id="rp-pause">❚❚</button>
+    <button class="hud-chip" id="rp-stop">■ Stop</button>
+    <select id="rp-speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="4">4×</option><option value="8">8×</option></select>
+    <div class="prog"><i id="rp-prog"></i></div>
+    <span class="tl-count" id="rp-count">0 / 0</span>
+  </div>
+  <div class="tl-bar" id="tl-bar">
+    <div class="tl-title">Execution Timeline <b id="tl-mode">LIVE</b></div>
+    <div class="tl-strip" id="tl-strip"></div>
+    <div class="tl-count" id="tl-count">0 events</div>
+    <button class="icon-btn" id="tl-toggle" title="Expand">
+      <svg viewBox="0 0 24 24"><path d="M7 14l5-5 5 5"/></svg>
+    </button>
+  </div>
+  <div class="tl-body" id="tl-body" style="display:none">
+    <div class="tl-filters" id="tl-filters">
+      <span class="filter-chip on" data-f="all">all</span>
+      <span class="filter-chip" data-f="file">files</span>
+      <span class="filter-chip" data-f="cmd">commands</span>
+      <span class="filter-chip" data-f="test">tests</span>
+      <span class="filter-chip" data-f="proc">processes</span>
+      <span class="filter-chip" data-f="err">errors</span>
+      <span class="filter-chip" data-f="data">data flow</span>
+    </div>
+    <div id="tl-rows"></div>
+  </div>
+</div>
+
+<!-- ============================================================ MOBILE -->
+<nav class="mobile-nav" id="mobile-nav">
+  <button data-m="env" class="on">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/></svg>
+    Environment
+  </button>
+  <button data-m="files">
+    <svg viewBox="0 0 24 24"><path d="M4 6h6l2 2h8v11H4z"/></svg>
+    Files
+  </button>
+  <button data-m="runtime">
+    <svg viewBox="0 0 24 24"><path d="M5 7l5 5-5 5M12 17h7"/></svg>
+    Runtime
+  </button>
+  <button data-m="timeline">
+    <svg viewBox="0 0 24 24"><path d="M4 12h16M4 6h10M4 18h14"/></svg>
+    Timeline
+    <span class="nb" id="m-badge" style="display:none">0</span>
+  </button>
+</nav>
+
+<div class="m-panel" id="m-files">
+  <div class="mp-head"><span>File Universe</span><b id="m-files-count">0</b></div>
+  <div class="m-list" id="m-files-list"></div>
+</div>
+<div class="m-panel" id="m-runtime">
+  <div class="mp-head"><span>Runtime</span><b id="m-runtime-status">—</b></div>
+  <div class="m-list" id="m-runtime-list"></div>
+</div>
+<div class="m-panel" id="m-timeline">
+  <div class="mp-head"><span>Execution Timeline</span><b id="m-tl-count">0</b></div>
+  <div class="m-list" id="m-tl-list"></div>
+</div>
+
+<div class="sheet-backdrop" id="backdrop"></div>
+<div class="toasts" id="toasts"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

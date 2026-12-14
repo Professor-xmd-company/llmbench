@@ -1,0 +1,17 @@
+# Lumibot bots + dashboard image (Phase 7).
+# NOTE: written and config-checked on a host WITHOUT docker; native runs are
+# the tested path (see README "Limitations").
+FROM python:3.13-slim
+
+WORKDIR /app
+COPY docker/requirements-bots.txt /tmp/requirements-bots.txt
+RUN pip install --no-cache-dir -r /tmp/requirements-bots.txt
+
+COPY lumibot_side /app/lumibot_side
+COPY llm_side /app/llm_side
+COPY dashboard /app/dashboard
+COPY config /app/config
+COPY scripts /app/scripts
+
+EXPOSE 8788
+CMD ["python", "-u", "dashboard/server.py"]

@@ -1,0 +1,27 @@
+# ---------------------------------------------------------------------------
+# Benchmark configuration (Phase 5+)
+#   Same starting cash / market / rules / interval for EVERY bot.
+# ---------------------------------------------------------------------------
+mode: shared              # shared | isolated   (switchable; see README)
+seed: 42                  # ABIDES seed; isolated mode gives each market
+                          # the SAME seed so markets are identical
+symbol: ABM
+starting_cash_usd: 100000
+interval_s: 60            # decision interval (simulated seconds)
+max_iterations: 20        # default per-run cap (tests override via CLI)
+
+# Baselines always available (no API keys).
+baselines:
+  - random
+  - ma_crossover
+  - buy_hold
+
+# LLM bots: names of ACTIVE entries in config/models.yaml (registry).
+# Ships empty — add models with scripts/add_model.py after "START".
+llm_models: []
+
+# Baseline parameters (applied to every bot of that class)
+baseline_params:
+  random: {order_quantity: 5, trade_probability: 0.4, seed: 42}
+  ma_crossover: {fast: 2, slow: 5, order_quantity: 5}
+  buy_hold: {order_quantity: 50}

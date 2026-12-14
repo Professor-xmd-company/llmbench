@@ -1,0 +1,32 @@
+# ---------------------------------------------------------------------------
+# LLM Model Registry  (Phase 4)
+#
+# This file ships with ZERO active models.  To add one:
+#
+#   1. put your API key in .env (never in this file, never in git):
+#        echo 'OPENAI_API_KEY=sk-...' >> .env
+#   2. run:
+#        python scripts/add_model.py --name my-gpt --type openai_compat \
+#            --model gpt-4o-mini --key-env OPENAI_API_KEY
+#
+# No code changes are ever required.  Supported `type` values:
+#   openai_compat   -> OpenAI-compatible chat/completions (OpenAI, vLLM,
+#                      Ollama, LiteLLM, most proxies)
+#   anthropic       -> Anthropic Messages API
+#   mock            -> deterministic local test provider (no key needed)
+#   broken          -> failure-injection test provider (no key needed)
+#
+# Active entries live under the `models:` list below.  Field reference:
+#   - name:        unique registry key used by bots (e.g. "my-gpt")
+#     type:        openai_compat | anthropic | mock | broken
+#     model:       provider model id
+#     base_url:    (openai_compat only) defaults to https://api.openai.com/v1
+#     key_env:     env var holding the API key (mock/broken: optional)
+#     temperature: sampling temperature (default 0.0)
+#     max_tokens:  completion budget (default 512)
+#     timeout_s:   per-call timeout seconds (default 30)
+#     enabled:     true|false — disabled entries are ignored
+# ---------------------------------------------------------------------------
+
+# Active models: NONE (this benchmark ships with zero).
+models:
