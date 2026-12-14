@@ -110,22 +110,23 @@ App.page("01-overview", {
           ? (h.detail && h.detail.halted ? "halted — kill switch engaged" : "paper engine accepting orders")
           : (m.error || "no connection");
         const clk = wrap.querySelector('[data-k="session"] .stat-value');
-        clk.textContent = s.day_date
+        clk.textContent = (m.connected && s.day_date)
           ? F.date8(m.time_ns) + " " + F.time(m.time_ns) : "—";
-        wrap.querySelector('[data-k="session"] .stat-sub').textContent = s.is_open
-          ? `market OPEN · day ${s.day_index + 1}/${s.days_total}`
-          : `market CLOSED · day ${s.day_index + 1}/${s.days_total}`;
+        wrap.querySelector('[data-k="session"] .stat-sub').textContent =
+          !m.connected ? "engine offline — no session"
+          : s.is_open ? `market OPEN · day ${(s.day_index ?? 0) + 1}/${s.days_total ?? "?"}`
+          : `market CLOSED · day ${(s.day_index ?? 0) + 1}/${s.days_total ?? "?"}`;
         view.querySelector("#ov-session-sub").textContent =
           (m.connected ? "ABM · " + ((m.market || {}).symbol || "—") : "disconnected");
 
         view.querySelector("#ov-session").innerHTML = `
           <div class="grid-3">
             <div class="kv"><span class="k">Symbol</span><span class="v">${(m.market || {}).symbol || "—"}</span></div>
-            <div class="kv"><span class="k">Bid</span><span class="v pos">${F.px(((m.market || {}).bid_cents || 0) / 100)}</span></div>
-            <div class="kv"><span class="k">Ask</span><span class="v neg">${F.px(((m.market || {}).ask_cents || 0) / 100)}</span></div>
+            <div class="kv"><span class="k">Bid</span><span class="v ${m.connected ? "pos" : "faint"}">${m.connected && m.market && m.market.bid_cents ? F.px(m.market.bid_cents / 100) : "—"}</span></div>
+            <div class="kv"><span class="k">Ask</span><span class="v ${m.connected ? "neg" : "faint"}">${m.connected && m.market && m.market.ask_cents ? F.px(m.market.ask_cents / 100) : "—"}</span></div>
             <div class="kv"><span class="k">Bars</span><span class="v">${F.int((m.bars || []).length)}</span></div>
             <div class="kv"><span class="k">Tape trades</span><span class="v">${F.int((m.tape || []).length)}</span></div>
-            <div class="kv"><span class="k">Session</span><span class="v">${s.is_open ? "OPEN" : "CLOSED"}</span></div>
+            <div class="kv"><span class="k">Session</span><span class="v">${m.connected ? (s.is_open ? "OPEN" : "CLOSED") : "—"}</span></div>
           </div>
           <div class="note mt12"><span>ℹ</span><span>Data source: <b>ABIDES simulated market</b>
           (historical date replay, synthetic agents) — not a live exchange feed.</span></div>`;
