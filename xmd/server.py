@@ -856,7 +856,8 @@ def main() -> int:
         # seed AFTER the pollers' first sweep so the demo session is the
         # newest activity — the UI derives LIVE/DEMO from the latest session
         def _seed_late() -> None:
-            time.sleep(3.0)
+            # after the pollers' first sweeps (process t+5s, gateway t+10s)
+            time.sleep(12.0)
             try:
                 s = seed_demo_events(store, hub)
                 print(f"seeded demo session {s} (XMD_SEED_DEMO=1)", flush=True)
