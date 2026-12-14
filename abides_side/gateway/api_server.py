@@ -56,7 +56,9 @@ class _Handler(BaseHTTPRequestHandler):
             c = self.controller
 
             if url.path == "/health":
-                return self._send(200, {"ok": True, "time_ns": c.time_ns, "day": c.day_index})
+                return self._send(200, {"ok": True, "time_ns": c.time_ns,
+                                        "day": c.day_index,
+                                        "halted": bool(getattr(c, "halted", False))})
 
             if url.path == "/session":
                 return self._send(200, c.session_info())
@@ -137,6 +139,23 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._send(
                     200, c.cancel_order(account=body["account"], order_id=int(body["order_id"]))
                 )
+
+            if url.path == "/halt":
+                with c.lock:
+                    c.halted = True
+                return self._send(200, {"ok": True, "halted": True,
+                                        "effect": "new orders rejected; "
+                                                  "pending orders stay open "
+                                                  "unless cancel_orders is set"})
+
+            if url.path == "/resume":
+                with c.lock:
+                    c.halted = False
+                return self._send(200, {"ok": True, "halted": False})
+
+            if url.path == "/cancel_all":
+                acct = body.get("account")
+                return self._send(200, c.cancel_all_orders(acct))
 
             if url.path == "/advance":
                 if "to_ns" in body and body["to_ns"] is not None:

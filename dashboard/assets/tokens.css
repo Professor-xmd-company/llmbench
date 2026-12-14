@@ -1,0 +1,130 @@
+/* ============================================================================
+   CRIMSON DARK — design tokens (master prompt, Phase 3)
+   One source of truth for the whole terminal. No blue, no purple, no neon.
+   ========================================================================== */
+
+:root {
+  /* ---- surfaces ---- */
+  --bg: #050508;            /* terminal background */
+  --panel: #111116;         /* panel base */
+  --panel-2: #15151b;       /* raised rows / table headers */
+  --panel-3: #1B1B22;       /* hover fill */
+  --border: #29252C;        /* hairline borders */
+  --border-strong: #3A343D; /* focused containers */
+
+  /* ---- brand ---- */
+  --crimson: #C8102E;       /* primary action / brand */
+  --crimson-hover: #A50D26;
+  --crimson-active: #8F0B21;
+  --crimson-soft: rgba(200, 16, 46, 0.14);   /* chips, halos */
+  --crimson-line: rgba(200, 16, 46, 0.42);
+
+  /* ---- text ---- */
+  --text: #F1F1F3;
+  --muted: #92929D;
+  --faint: #5C5C66;
+
+  /* ---- semantics ---- */
+  --profit: #26C281;
+  --profit-soft: rgba(38, 194, 129, 0.13);
+  --loss: #F04452;
+  --loss-soft: rgba(240, 68, 82, 0.13);
+  --warn: #E8A33D;
+  --warn-soft: rgba(232, 163, 61, 0.13);
+  --info-soft: rgba(146, 146, 157, 0.12);
+
+  /* ---- type ---- */
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+          Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code",
+          Menlo, Consolas, monospace;
+
+  /* ---- geometry ---- */
+  --r-panel: 10px;
+  --r-ctl: 6px;
+  --r-sm: 4px;
+  --sidebar-w: 224px;
+  --topbar-h: 52px;
+
+  /* ---- motion ---- */
+  --t-fast: 120ms ease;
+  --t-med: 200ms ease;
+
+  /* ---- z ---- */
+  --z-halftone: 0;
+  --z-content: 1;
+  --z-topbar: 30;
+  --z-sidebar: 31;
+  --z-modal: 60;
+  --z-toast: 70;
+}
+
+/* ---------------------------------------------------------------------------
+   base
+-------------------------------------------------------------------------- */
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 13.5px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection { background: var(--crimson-soft); color: var(--text); }
+
+a { color: var(--crimson); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+h1, h2, h3, h4 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+h1 { font-size: 20px; }
+h2 { font-size: 15px; }
+h3 { font-size: 13.5px; }
+
+/* scrollbars — thin, terminal-like */
+* { scrollbar-width: thin; scrollbar-color: #2F2A33 transparent; }
+*::-webkit-scrollbar { width: 9px; height: 9px; }
+*::-webkit-scrollbar-thumb {
+  background: #2F2A33;
+  border-radius: 6px;
+  border: 2px solid var(--bg);
+}
+*::-webkit-scrollbar-track { background: transparent; }
+
+/* numbers must align in columns */
+.num, .mono, td.num, th.num, .stat-value, .price {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.pos { color: var(--profit) !important; }
+.neg { color: var(--loss) !important; }
+.warn-text { color: var(--warn) !important; }
+.muted { color: var(--muted); }
+.faint { color: var(--faint); }
+
+/* ---------------------------------------------------------------------------
+   utility
+-------------------------------------------------------------------------- */
+.row { display: flex; align-items: center; gap: 8px; }
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.col { display: flex; flex-direction: column; gap: 8px; }
+.wrap { flex-wrap: wrap; }
+.grow { flex: 1 1 auto; min-width: 0; }
+.right { text-align: right; }
+.center { text-align: center; }
+.hidden { display: none !important; }
+.small { font-size: 12px; }
+.tiny { font-size: 11px; }
+.strong { font-weight: 600; }
+.mt8 { margin-top: 8px; } .mt12 { margin-top: 12px; } .mt16 { margin-top: 16px; }
+.mb8 { margin-bottom: 8px; } .mb12 { margin-bottom: 12px; } .mb16 { margin-bottom: 16px; }
+.gap16 { gap: 16px; }
+.grid { display: grid; gap: 12px; }

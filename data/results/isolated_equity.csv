@@ -1,0 +1,4 @@
+bot,cash,equity,iteration,position_qty,time
+bl_random@iso0,89999.7,99997.35,0,10,2021-02-05T09:42:00-05:00
+bl_ma_crossover@iso1,100000.0,100000.0,1,0,2021-02-05T09:42:00-05:00
+bl_buy_hold@iso2,47499.5,97474.25,2,50,2021-02-05T09:42:00-05:00

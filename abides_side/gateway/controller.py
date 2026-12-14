@@ -46,6 +46,10 @@ class MarketController:
         self.days_completed: int = 0
         self.last_state: Optional[Dict[str, Any]] = None
         self.started_at: float = time.time()
+        # kill switch: when True the gateway rejects every new order
+        # (POST /halt / /resume).  Pending orders are cancelled separately
+        # via POST /cancel_all.  Reset on gateway restart.
+        self.halted: bool = False
 
     # ------------------------------------------------------------------
     # day lifecycle
@@ -267,7 +271,36 @@ class MarketController:
 
     def submit_order(self, **kwargs: Any) -> Dict[str, Any]:
         with self.lock:
+            if self.halted:
+                return {"ok": False,
+                        "error": "kill switch engaged — trading halted "
+                                 "(POST /resume to resume)"}
             return self.gateway.submit_order(**kwargs)
+
+    def cancel_all_orders(self, account: Optional[str] = None) -> Dict[str, Any]:
+        """Cancel every pending simulated order (kill-switch companion)."""
+        with self.lock:
+            cancelled, errors = 0, []
+            for meta in list(self.gateway.order_meta.values()):
+                if meta.get("status") not in (
+                        "open", "accepted", "partially_filled",
+                        "cancel_requested"):
+                    continue
+                if account and meta.get("account") != account:
+                    continue
+                try:
+                    r = self.gateway.cancel_order(
+                        account=meta["account"],
+                        order_id=int(meta["order_id"]))
+                    if r.get("ok"):
+                        cancelled += 1
+                    else:
+                        errors.append({"order_id": meta.get("order_id"),
+                                       "error": r.get("error")})
+                except Exception as e:  # noqa: BLE001
+                    errors.append({"order_id": meta.get("order_id"),
+                                   "error": str(e)})
+            return {"ok": True, "cancelled": cancelled, "errors": errors}
 
     def cancel_order(self, account: str, order_id: int) -> Dict[str, Any]:
         with self.lock:

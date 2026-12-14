@@ -9,6 +9,7 @@ Design rules (Phase 4):
 from __future__ import annotations
 
 import os
+import re
 from typing import Any, Dict, List, Optional
 
 import yaml
@@ -81,6 +82,64 @@ def get_entry(name: str, path: Optional[str] = None) -> Dict[str, Any]:
             return e
     raise KeyError(f"model {name!r} not found in registry "
                    f"({path or registry_path()})")
+
+
+def set_enabled(name: str, enabled: bool,
+                path: Optional[str] = None) -> bool:
+    """Toggle an entry's ``enabled`` flag in place.
+
+    Text-based edit (same style as scripts/add_model.py) so comments and
+    formatting in config/models.yaml are preserved.  Returns False when the
+    entry does not exist.
+    """
+    p = path or registry_path()
+    with open(p, "r", encoding="utf-8") as f:
+        text = f.read()
+    block_pat = re.compile(
+        rf"(?ms)(^[ \t]*-[ \t]*name:[ \t]*[\"']?{re.escape(name)}"
+        r"[\"']?[ \t]*\n(?:(?!^[ \t]*-[ \t]*name:).*(?:\n|$))*)")
+    m = block_pat.search(text)
+    if not m:
+        return False
+    block = m.group(1)
+    val = "true" if enabled else "false"
+    if re.search(r"(?m)^[ \t]*enabled:[ \t]*(?:true|false)", block):
+        new_block = re.sub(r"(?m)^([ \t]*enabled:[ \t]*)(?:true|false)",
+                           rf"\g<1>{val}", block, count=1)
+    else:
+        new_block = block.rstrip("\n") + f"\n    enabled: {val}\n"
+    text = text[: m.start(1)] + new_block + text[m.end(1):]
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(text)
+    return True
+
+
+def describe_models(path: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Masked registry listing for the UI.
+
+    Exposes whether a key env var is present — never its value.
+    """
+    load_env_file()
+    out: List[Dict[str, Any]] = []
+    for e in load_registry(path).get("models", []):
+        if not isinstance(e, dict):
+            continue
+        key_env = e.get("key_env")
+        out.append({
+            "name": e.get("name"),
+            "type": e.get("type"),
+            "model": e.get("model"),
+            "base_url": e.get("base_url"),
+            "key_env": key_env,
+            "key_env_present": bool(
+                key_env and os.environ.get(str(key_env))),
+            "enabled": str(e.get("enabled", True)).lower()
+            in ("true", "1", "yes"),
+            "temperature": e.get("temperature"),
+            "max_tokens": e.get("max_tokens"),
+            "timeout_s": e.get("timeout_s"),
+        })
+    return out
 
 
 def build_provider(name: str, path: Optional[str] = None) -> LLMProvider:
