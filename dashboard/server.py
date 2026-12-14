@@ -385,8 +385,14 @@ _sim = _SimRunner()
 
 
 def _models_api() -> Dict[str, Any]:
-    from llm_side.registry import describe_models
-    models = describe_models()
+    try:
+        from llm_side.registry import describe_models
+        models = describe_models()
+    except Exception as e:  # noqa: BLE001 — e.g. pyyaml missing on a host
+        return {"models": [], "active": [],
+                "registry_path": os.path.join(ROOT, "config", "models.yaml"),
+                "error": f"registry unavailable: {e}",
+                "hint": "pip install pyyaml"}
     return {"models": models,
             "active": [m["name"] for m in models if m["enabled"]],
             "registry_path": os.path.join(ROOT, "config", "models.yaml")}
