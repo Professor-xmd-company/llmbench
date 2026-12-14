@@ -853,9 +853,16 @@ def main() -> int:
     hub.publish(ev)
 
     if fresh_store and os.environ.get("XMD_SEED_DEMO") == "1":
-        demo_session = seed_demo_events(store, hub)
-        print(f"seeded demo session {demo_session} (XMD_SEED_DEMO=1)",
-              flush=True)
+        # seed AFTER the pollers' first sweep so the demo session is the
+        # newest activity — the UI derives LIVE/DEMO from the latest session
+        def _seed_late() -> None:
+            time.sleep(3.0)
+            try:
+                s = seed_demo_events(store, hub)
+                print(f"seeded demo session {s} (XMD_SEED_DEMO=1)", flush=True)
+            except Exception as e:  # noqa: BLE001
+                print(f"demo seed failed: {e}", flush=True)
+        threading.Thread(target=_seed_late, daemon=True).start()
 
     server = ThreadingHTTPServer((args.host, args.port), XmdHandler)
     print(f"XMD LIVE WORKSPACE listening on {args.host}:{args.port} "
