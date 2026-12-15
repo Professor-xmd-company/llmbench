@@ -10,13 +10,15 @@ App.page({
     const strip = h("div", { class: "tstrip" });
     const chartBox_ = chartBox("tall");
     const offlineHost = h("div", { class: "stack", style: { marginBottom: "12px" } });
+    /* TradingView-style inline OHLC legend + countdown to the next bar close */
+    const legendRow = h("div", { class: "row tiny mono", id: "term-legend", style: { gap: "14px", margin: "0 0 6px", color: "var(--ink-2)" } });
     const ivSeg = U.seg([{ v: 60, l: "1m" }, { v: 300, l: "5m" }, { v: 900, l: "15m" }], S.interval, (v) => { S.interval = v; LS.set("term.iv", v); Store.setParam("state", "bar_interval", v); Store.refresh("state"); });
     const cb = (key, label) => h("label", { class: "check" }, h("input", { type: "checkbox", checked: S[key], onchange: (e) => { S[key] = e.target.checked; LS.set("term." + key, S[key]); paint(); } }), label);
     const tools = h("div", { class: "chart-tools" }, ivSeg, cb("ma9", "MA 9"), cb("ma21", "MA 21"),
       h("button", { class: "btn btn-icon btn-sm", type: "button", "aria-label": "Zoom in", onclick: () => candles && candles.zoom(0.8) }, icon("plus")),
       h("button", { class: "btn btn-icon btn-sm", type: "button", "aria-label": "Zoom out", onclick: () => candles && candles.zoom(1.25) }, icon("minus")),
       h("button", { class: "btn btn-icon btn-sm", type: "button", "aria-label": "Fit chart", onclick: () => candles && candles.fit() }, icon("fit")));
-    const chartPanel = U.panel(null, { cls: "t-chart", flush: true, body: [strip, h("div", { style: { padding: "10px 12px 4px" } }, h("div", { class: "toolbar", style: { justifyContent: "space-between", marginBottom: "6px" } }, h("b", { class: "small" }, "ABM · candles + volume"), tools), offlineHost, chartBox_)] });
+    const chartPanel = U.panel(null, { cls: "t-chart", flush: true, body: [strip, h("div", { style: { padding: "10px 12px 4px" } }, h("div", { class: "toolbar", style: { justifyContent: "space-between", marginBottom: "6px" } }, h("b", { class: "small" }, "ABM · candles + volume"), tools), legendRow, offlineHost, chartBox_)] });
 
     /* ---- order form */
     const acctSel = h("select", { class: "select", "aria-label": "Account", onchange: (e) => { S.acct = e.target.value; LS.set("term.acct", S.acct); paint(); } });
@@ -25,15 +27,28 @@ App.page({
     const qty = h("input", { class: "input", type: "number", inputmode: "numeric", min: "1", step: "1", placeholder: "0", value: "10", "aria-label": "Quantity", oninput: () => paint() });
     const lim = h("input", { class: "input", type: "number", inputmode: "decimal", min: "0", step: "0.01", placeholder: "0.00", "aria-label": "Limit price", oninput: () => paint() });
     const limitField = U.field("Limit price (USD)", lim); limitField.classList.add("hide");
-    const sumBox = h("div", { class: "sum" }), why = h("div", { class: "tiny", style: { color: "var(--warn)" } });
+    const sumBox = h("div", { class: "sum" }), riskEcho = h("div", { class: "tiny faint", id: "term-risk" }), why = h("div", { class: "tiny", style: { color: "var(--warn)" } });
     const pcts = h("div", { class: "pcts" }, [25, 50, 75, 100].map((p) => h("button", { type: "button", onclick: () => { const mx = maxQty(); if (mx > 0) { qty.value = Math.max(1, Math.floor(mx * p / 100)); paint(); } } }, p + "%")));
     const submit = h("button", { class: "btn btn-lg btn-block", type: "button", onclick: () => review() }, "Place order");
     const newAcct = h("button", { class: "btn btn-sm", type: "button", onclick: () => createAccount() }, icon("plus"), "New account");
-    const form = U.panel("Order ticket", { icon: "zap", cls: "t-form", tools: newAcct, body: h("div", { class: "oform" }, U.field("Account", acctSel), sideSeg, typeSeg, h("div", { class: "two" }, U.field("Quantity (shares)", qty), limitField), pcts, sumBox, why, submit) });
+    const form = U.panel("Order ticket", { icon: "zap", cls: "t-form", tools: newAcct, body: h("div", { class: "oform" }, U.field("Account", acctSel), sideSeg, typeSeg, h("div", { class: "two" }, U.field("Quantity (shares)", qty), limitField), pcts, sumBox, riskEcho, why, submit) });
 
     /* ---- book, tape, depth */
     const bookHost = h("div", { class: "book" }), tapeHost = h("div"), depthBox = chartBox("short");
-    const bookP = U.panel("Order book", { icon: "list", cls: "t-book", flush: true, body: bookHost, sub: "L2 · click price to use it" });
+    const pinBtn = h("button", { class: "btn btn-icon btn-sm", type: "button", id: "term-star", onclick: () => {
+      const w = D.watchGet(), i = w.indexOf("sym:ABM");
+      if (i >= 0) { w.splice(i, 1); D.watchSet(w); Toast.show("Removed ABM from watchlist", "info", 1800); }
+      else { w.push("sym:ABM"); D.watchSet(w); Toast.show("ABM pinned to watchlist", "ok", 1800); }
+      paintPin();
+    } }, icon("star"));
+    function paintPin() {
+      const on = D.watchGet().includes("sym:ABM");
+      pinBtn.classList.toggle("on", on);
+      pinBtn.title = on ? "Pinned to your Watchlist — click to unpin" : "Pin ABM to your Watchlist (saved in this browser)";
+      pinBtn.setAttribute("aria-pressed", String(on));
+    }
+    paintPin();
+    const bookP = U.panel("Order book", { icon: "list", cls: "t-book", flush: true, body: bookHost, sub: "L2 · click price to use it", tools: pinBtn });
     const tapeP = U.panel("Recent trades", { icon: "activity", cls: "t-tape", flush: true, body: h("div", { class: "tbl-scroll-y", style: { maxHeight: "300px" } }, tapeHost) });
     const depthP = U.panel("Market depth", { icon: "bars", cls: "t-depth", body: depthBox });
 
@@ -71,11 +86,31 @@ App.page({
         h("div", null, h("span", { class: "muted" }, "Est. value"), h("b", { class: "mono" }, p == null ? "—" : F.usd(p * q))),
         h("div", null, h("span", { class: "muted" }, "Available cash"), h("span", { class: "mono" }, a ? F.usd(a.cash - a.reserved) : "—")),
         h("div", null, h("span", { class: "muted" }, "Position"), h("span", { class: "mono" }, a ? F.int(a.qty) + " sh" : "—")));
+      /* risk echo at the point of action — read-only view of llm_side/risk.py rules */
+      const rules = S.rules;
+      if (rules && a && p != null && q > 0) {
+        const notional = p * q;
+        const posAfter = a.qty + (S.side === "buy" ? q : -q);
+        const line = (label, val, limit, fmt) => {
+          if (limit === undefined || limit === null || typeof limit !== "number") return null;
+          const over = val > limit + 1e-9;
+          return h("div", { class: "row", style: { justifyContent: "space-between", gap: "8px" } },
+            h("span", { class: "faint" }, label),
+            h("span", { class: over ? "down" : "up", style: { fontFamily: "var(--mono)" } }, `${fmt(val)} ≤ ${fmt(limit)} ${over ? "✗" : "✓"}`));
+        };
+        const echoes = [
+          line("Order qty", q, rules.max_order_quantity, (v) => F.int(v)),
+          line("Order value", notional, rules.max_order_notional_usd, (v) => F.usd(v, 0)),
+          line("Position after", Math.abs(posAfter), rules.max_position_quantity, (v) => F.int(v)),
+        ].filter(Boolean);
+        riskEcho.replaceChildren(h("div", { class: "lab", style: { marginBottom: "4px" } }, "Risk rules (echo)"), ...echoes,
+          h("div", { class: "faint", style: { marginTop: "3px" } }, "Enforced by the risk engine, not this form."));
+      } else riskEcho.replaceChildren();
       why.textContent = pr;
       submit.disabled = !!pr;
       submit.className = "btn btn-lg btn-block " + (S.side === "buy" ? "btn-buy solid" : "btn-sell solid");
       submit.textContent = (S.side === "buy" ? "Buy " : "Sell ") + sym() + (S.type === "limit" ? " (limit)" : " (market)");
-      $$("button", pcts).forEach((b) => { b.disabled = maxQty() <= 0; });
+      $$(".oform .pcts button", el).forEach((b) => { b.disabled = maxQty() <= 0; });
     }
     async function review() {
       const pr = problem(); if (pr) { Toast.show(pr, "warn"); return; }
@@ -148,6 +183,22 @@ App.page({
       const chg = open0 && lastP !== null ? (lastP / open0 - 1) * 100 : null;
       const cell = (l, v, c, big) => h("div", { class: "s" }, h("div", { class: "l" }, l), h("div", { class: "v " + (c || "") + (big ? " big" : "") }, v));
       strip.replaceChildren(cell(sym(), lastP !== null ? F.usd(lastP) : "—", F.cls(chg), true), cell("Change (chart)", chg !== null ? F.pct(chg) : "—", F.cls(chg)), cell("Bid", mk ? F.cents(mk.bid_cents) : "—", "up"), cell("Ask", mk ? F.cents(mk.ask_cents) : "—", "down"), cell("Spread", mk ? F.cents(mk.spread_cents) : "—"), cell("Volume today", mk ? F.int(mk.volume_today) : "—"), cell("Sim time", D_.live && st ? F.simTime(st.time_ns) : "—"), cell("Session", D_.live && st && st.session ? (st.session.is_open ? "OPEN" : "CLOSED") : "—", D_.live && st && st.session && st.session.is_open ? "up" : "warn"));
+      /* inline OHLC legend + countdown to the next bar close (live candles only) */
+      if (D_.live && bars.length) {
+        const b = bars[bars.length - 1];
+        const bchg = b.o ? ((b.c - b.o) / b.o) * 100 : null;
+        const iv = Math.max(1, S.interval || 60);
+        const rem = st && st.time_ns ? Math.max(0, iv - Math.floor((st.time_ns / 1e9) % iv)) : null;
+        const cd = rem === null ? "—" : String(Math.floor(rem / 60)).padStart(2, "0") + ":" + String(rem % 60).padStart(2, "0");
+        const kv = (k, v, cls) => h("span", null, h("span", { class: "faint" }, k + " "), h("span", { class: cls || "" }, v));
+        legendRow.replaceChildren(
+          kv("O", F.num(b.o, 2)), kv("H", F.num(b.h, 2)), kv("L", F.num(b.l, 2)), kv("C", F.num(b.c, 2)),
+          kv("Δ", bchg === null ? "—" : F.pct(bchg, 2), F.cls(bchg)),
+          h("span", { class: "faint" }, "vol "), h("span", null, F.int(b.v)),
+          h("span", { class: "chip " + (rem !== null && rem < 10 ? "warn" : ""), title: "Time left in the current " + iv + "s bar (sim clock)" }, "⚡ bar closes " + cd));
+      } else {
+        legendRow.replaceChildren(h("span", { class: "faint" }, D_.live ? "Waiting for the first bars…" : "Candle legend (O/H/L/C, bar countdown) needs the engine."));
+      }
       // chart
       const lines = ((st && st.orders) || []).filter((o) => o.limit_price_cents && (!S.acct || o.account === S.acct)).map((o) => ({ price: o.limit_price_cents / 100, color: o.side === "buy" ? C.up : C.down, label: (o.side === "buy" ? "BUY " : "SELL ") + (o.quantity - o.filled) }));
       if (D_.live) {
@@ -178,10 +229,30 @@ App.page({
       else { if (!depth) depth = Charts.depth(depthBox, dcfg); else depth.update(dcfg); }
       paintForm(); paintTabs();
     }
-    ctx.watch(["state", "market", "fills"], (R) => {
+    /* ---- fill toasts: real executions only; agent attribution only when the
+       backend could attach a decision reference (never inferred) ---- */
+    let fillSeen = null;
+    function toastNewFills(fills) {
+      const ids = fills.map((f) => f.fill_id || 0);
+      const mx = ids.length ? Math.max(...ids) : 0;
+      if (fillSeen === null) { fillSeen = mx; return; }
+      const fresh = fills.filter((f) => (f.fill_id || 0) > fillSeen).slice(0, 3);
+      fillSeen = Math.max(fillSeen, mx);
+      for (const f of fresh) {
+        const attr = f.decision_id
+          ? ` · ${f.decision_delta_s != null ? Math.abs(f.decision_delta_s).toFixed(1) + "s " + (f.decision_delta_s >= 0 ? "after" : "before") + " " : ""}decision #${f.decision_id}${f.decision_bot ? " (" + f.decision_bot + ")" : ""}`
+          : "";
+        Toast.show(`Filled ${F.int(f.quantity)} ${sym()} @ ${F.cents(f.price_cents)} · ${f.account}${attr}`, "ok", 5200);
+      }
+    }
+
+    ctx.watch(["state", "market", "fills", "settings"], (R) => {
       const m = R.market || {}, live = !!m.connected && !!(R.state && R.state.connected);
+      S.rules = (R.settings || {}).risk_rules || null;
       S.last = { live, halted: !!(m.health && m.health.halted), state: live ? R.state : null, market: live ? R.state.market : null, marketRaw: m, fills: ((R.fills || {}).fills) || [] };
       paint();
+      if (live) toastNewFills(S.last.fills);
+      else fillSeen = null;
     });
   },
 });

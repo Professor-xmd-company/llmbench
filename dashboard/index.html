@@ -30,7 +30,13 @@
       <div class="top-right">
         <span class="chip bad" id="chip-engine"><span class="d"></span><span class="hide-sm">Engine offline</span></span>
         <span class="chip bad hide" id="chip-kill"><span class="d"></span><span class="hide-sm">KILL SWITCH</span></span>
-        <span class="clock mono" id="clock"></span>
+        <button class="ctx-pill mono" id="ctx-pill" type="button" aria-label="Session and data context" title="Session & data context">
+          <span class="ctx-seg ctx-date" id="ctx-date">—</span>
+          <span class="ctx-seg ctx-time" id="ctx-time">—</span>
+          <span class="ctx-seg ctx-day" id="ctx-day"></span>
+          <span class="ctx-seg ctx-open" id="ctx-open">● —</span>
+          <span class="ctx-seg ctx-fresh" id="ctx-fresh"></span>
+        </button>
         <button class="btn btn-icon btn-ghost" id="btn-palette" type="button" aria-label="Search pages (Ctrl+K)" title="Search (Ctrl+K)"></button>
         <button class="btn btn-icon btn-ghost" id="btn-alerts" type="button" aria-label="Alerts"><span class="count hide" id="alert-count">0</span></button>
       </div>

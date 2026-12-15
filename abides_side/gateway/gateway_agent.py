@@ -119,6 +119,7 @@ class GatewayAgent(TradingAgent):
         quantity: int,
         order_type: str = "market",
         limit_price: Optional[float] = None,
+        decision_iteration: Optional[int] = None,
     ) -> Dict[str, Any]:
         self.sync_clock()
         """Validate + place an order through the real ABIDES message path.
@@ -218,6 +219,9 @@ class GatewayAgent(TradingAgent):
             "est_reserve_cents": est_cents or 0,
             "status": "open",
             "time_ns": int(self.current_time),
+            # optional attribution: which LLM decision step placed this order
+            "decision_iteration": (int(decision_iteration)
+                                   if decision_iteration is not None else None),
         }
         return {"ok": True, "order_id": order_id}
 
@@ -267,6 +271,7 @@ class GatewayAgent(TradingAgent):
                 release = int(meta["est_reserve_cents"] * qty / total) if total else 0
                 acc.reserved_buy_cents = max(0, acc.reserved_buy_cents - release)
 
+        _meta = self.order_meta.get(order.order_id)
         self.fills.append(
             {
                 "fill_id": len(self.fills),
@@ -278,6 +283,8 @@ class GatewayAgent(TradingAgent):
                 "price_cents": price,
                 "price_usd": price / 100.0,
                 "fee_cents": fee,
+                # present only when the placing order carried a decision ref
+                "decision_iteration": (_meta or {}).get("decision_iteration"),
             }
         )
 

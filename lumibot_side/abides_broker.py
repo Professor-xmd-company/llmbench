@@ -63,12 +63,15 @@ class AbidesBroker(Broker):
         ot = order.order_type
         ot_val = getattr(ot, "value", ot)
         ot_val = str(ot_val).lower()
+        # optional LLM-decision attribution set by llm_strategy before submit
+        d_iter = getattr(order, "crimson_decision_iteration", None)
         if "limit" in ot_val:
             if order.limit_price is None:
                 raise ValueError("Limit order requires limit_price")
             resp = self.client.submit_order(
                 account=self.account, side=side.upper(), quantity=int(round(qty)),
                 order_type="limit", limit_price=float(order.limit_price),
+                decision_iteration=d_iter,
             )
         elif "market" in ot_val:
             # ABIDES drops market orders that find no immediate liquidity
@@ -90,6 +93,7 @@ class AbidesBroker(Broker):
             resp = self.client.submit_order(
                 account=self.account, side=side.upper(), quantity=int(round(qty)),
                 order_type="limit", limit_price=round(limit_price, 4),
+                decision_iteration=d_iter,
             )
         else:
             raise ValueError(f"Unsupported order type {order.order_type!r}")

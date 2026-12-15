@@ -177,6 +177,7 @@ const Store = (() => {
     settings: { url: () => "/api/settings", every: 30000 },
     health: { url: () => "/api/health", every: 5000 },
     alerts: { url: () => "/api/alerts", every: 8000 },
+    snapshots: { url: () => "/api/snapshots?limit=500", every: 30000 },
   };
   const S = {};
   for (const k of Object.keys(RES)) S[k] = { data: null, err: null, at: 0, ms: null, status: null, timer: 0, subs: new Set(), busy: false, n: 0 };
@@ -374,7 +375,11 @@ const App = (() => {
   function page(def) { defs.push(def); }
 
   function match(hash) {
-    const raw = (hash || "").replace(/^#\/?/, "").split("?")[0].replace(/\/+$/, "");
+    const full = (hash || "").replace(/^#\/?/, "");
+    const qi = full.indexOf("?");
+    const raw = (qi >= 0 ? full.slice(0, qi) : full).replace(/\/+$/, "");
+    const query = {};
+    if (qi >= 0) for (const [k, v] of new URLSearchParams(full.slice(qi + 1))) query[k] = v;
     const parts = raw ? raw.split("/") : ["overview"];
     for (const d of defs) {
       const dp = d.path.split("/");
@@ -385,9 +390,25 @@ const App = (() => {
         if (dp[i][0] === ":") params[dp[i].slice(1)] = decodeURIComponent(parts[i]);
         else if (dp[i] !== parts[i]) { ok = false; break; }
       }
-      if (ok) return { def: d, params };
+      if (ok) return { def: d, params, query };
     }
-    return null;
+    return { def: defs.find((d) => d.id === "notfound"), params: {}, query };
+  }
+
+  /* Replace the current URL's query string without adding a history entry
+     (keeps Back semantics: filters are shareable, not navigable steps). */
+  function setQuery(patch) {
+    const base = (location.hash || "#/overview").split("?")[0];
+    const q = new URLSearchParams((location.hash.split("?")[1]) || "");
+    for (const k of Object.keys(patch)) {
+      const v = patch[k];
+      if (v === null || v === undefined || v === "") q.delete(k);
+      else q.set(k, String(v));
+    }
+    const s = q.toString();
+    const url = location.pathname + location.search + "#" + base.replace(/^#/, "") + (s ? "?" + s : "");
+    const st = history.state && typeof history.state === "object" ? history.state : { idx: 0 };
+    history.replaceState(st, "", url);
   }
 
   function reportError(e) {
@@ -409,14 +430,15 @@ const App = (() => {
     state.ctx = null;
   }
 
-  function makeCtx(def, params, el) {
+  function makeCtx(def, params, el, query) {
     const ctx = {
-      def, params, el, _cleanups: [],
+      def, params, el, query: query || {}, _cleanups: [],
       watch(names, cb) { const u = Store.watch(names, cb); ctx._cleanups.push(u); return u; },
       cleanup(fn) { ctx._cleanups.push(fn); },
       every(ms, fn) { const t = setInterval(fn, ms); ctx._cleanups.push(() => clearInterval(t)); return t; },
       on(target, ev, fn, opt) { target.addEventListener(ev, fn, opt); ctx._cleanups.push(() => target.removeEventListener(ev, fn, opt)); },
       go(path) { location.hash = "#/" + path; },
+      setQuery(patch) { App.setQuery(patch); },
     };
     return ctx;
   }
@@ -426,27 +448,41 @@ const App = (() => {
     const prevIdx = state.idx;
     if (state.cur) state.scroll[prevIdx + "|" + state.cur] = window.scrollY;
     trackIdx();
-    const m = match(location.hash) || { def: defs.find((d) => d.id === "notfound"), params: {} };
+    const m = match(location.hash);
     destroyPage();
     const view = $("#view");
     view.replaceChildren();
     const el = h("div", { class: "page page-" + m.def.id });
     view.appendChild(el);
-    const ctx = makeCtx(m.def, m.params, el);
+    const ctx = makeCtx(m.def, m.params, el, m.query);
     state.ctx = ctx;
     state.cur = location.hash || "#/overview";
+    // remember recently visited pages (for the palette's Recent group)
+    if (m.def.nav) {
+      const key = "#/" + m.def.path;
+      const rec = LS.get("recent", []).filter((p) => p !== key);
+      rec.unshift(key);
+      LS.set("recent", rec.slice(0, 6));
+    }
     try { m.def.mount(ctx); }
     catch (e) {
       console.error("page mount failed", e); reportError(e);
       el.replaceChildren(h("div", { class: "panel" }, h("div", { class: "empty" }, h("div", { class: "ico" }, icon("warn")), h("b", null, "This page failed to load"), h("p", null, String(e.message || e)), h("button", { class: "btn", onclick: () => route() }, "Try again"))));
     }
     chrome(m.def, m.params);
+    const idxAt = state.idx;
     const key = state.idx + "|" + state.cur;
     const y = viaPop && state.scroll[key] ? state.scroll[key] : 0;
     window.scrollTo(0, y);
-    // late content (charts) can change the height: re-apply once after layout
-    if (y) requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, y)));
-    document.dispatchEvent(new CustomEvent("crimson:route", { detail: { id: m.def.id, params: m.params } }));
+    // late content (charts, async tables) changes page height after the
+    // first paint — re-apply a few times while the route is still current
+    if (y) {
+      requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, y)));
+      [350, 900, 1600].forEach((ms) => setTimeout(() => {
+        if (state.cur === (location.hash || "#/overview") && state.idx === idxAt) window.scrollTo(0, y);
+      }, ms));
+    }
+    document.dispatchEvent(new CustomEvent("crimson:route", { detail: { id: m.def.id, params: m.params, query: m.query } }));
   }
 
   /* title, breadcrumb, nav highlight, back button */
@@ -477,12 +513,12 @@ const App = (() => {
       const items = navDefs.filter((d) => d.group === g);
       if (!items.length) continue;
       nav.appendChild(h("div", { class: "nav-group" }, h("div", { class: "nav-title" }, g),
-        items.map((d) => h("a", { class: "nav-link", href: "#/" + d.path, "data-id": d.id, title: d.title }, icon(d.icon), h("span", { class: "lbl" }, d.title), d.id === "alerts" ? h("span", { class: "badge hide", id: "nav-alert-badge" }, "0") : null))));
+        items.map((d) => h("a", { class: "nav-link", href: "#/" + d.path, "data-id": d.id, "data-group": d.group, title: d.title }, icon(d.icon), h("span", { class: "lbl" }, d.title), d.id === "alerts" ? h("span", { class: "badge hide", id: "nav-alert-badge" }, "0") : null))));
     }
     const prim = [["overview", "Overview", "grid"], ["terminal", "Terminal", "candles"], ["portfolio", "Portfolio", "wallet"], ["leaderboard", "Ranking", "trophy"]];
     const bot = $("#bottom-in");
     for (const [id, label, ic] of prim) bot.appendChild(h("a", { class: "b-item", href: "#/" + id, "data-id": id }, icon(ic), h("span", null, label)));
-    bot.appendChild(h("button", { class: "b-item", "data-id": "more", type: "button", onclick: openMore }, icon("more"), h("span", null, "More")));
+    bot.appendChild(h("button", { class: "b-item", "data-id": "more", type: "button", onclick: openMore }, icon("more"), h("span", null, "More"), h("span", { class: "count hide", id: "more-badge" }, "0")));
   }
 
   function openMore() {
@@ -508,15 +544,66 @@ const App = (() => {
     let items = navDefs.map((d) => ({ label: d.title, grp: d.group, ic: d.icon, hash: "#/" + d.path }));
     const sm = Store.get("summary").data;
     if (sm && sm.leaderboard) for (const r of sm.leaderboard) items.push({ label: "Bot · " + r.bot, grp: "Bots", ic: "cpu", hash: "#/bots/" + encodeURIComponent(r.bot) });
+    /* actions (real, confirmed operations — never decorative) */
+    const mkt = App.market || {};
+    const halted = !!(mkt.health && mkt.health.halted);
+    const online = !!mkt.connected;
+    items.push(
+      { label: online ? (halted ? "Resume trading" : "Engage kill switch") : "Kill switch (engine offline)", grp: "Actions", ic: "power",
+        act: async () => {
+          if (!online) { Toast.show("Trading engine is offline — the kill switch needs a reachable gateway.", "warn"); return; }
+          if (halted) {
+            const ok = await confirmDialog({ title: "Resume trading?", ok: "Resume", body: "New orders will be accepted again." });
+            if (!ok) return;
+            const r = await api("/api/kill-switch", { method: "POST", body: { action: "resume" } });
+            if (r.ok && r.data && r.data.ok) { Toast.show("Trading resumed", "ok"); Store.refresh("market", "alerts", "state"); }
+            else Toast.show("Failed: " + ((r.data && r.data.error) || r.error), "bad");
+          } else {
+            const ok = await confirmDialog({ title: "Engage kill switch?", danger: true, ok: "Halt trading", body: "The engine will reject every new order from every account until you resume." });
+            if (!ok) return;
+            const r = await api("/api/kill-switch", { method: "POST", body: { action: "halt" } });
+            if (r.ok && r.data && r.data.ok) { Toast.show("Kill switch engaged — new orders are rejected", "warn"); Store.refresh("market", "alerts", "state"); }
+            else Toast.show("Failed: " + ((r.data && r.data.error) || r.error), "bad");
+          }
+        } },
+      { label: "Advance market +5 min", grp: "Actions", ic: "play",
+        act: async () => {
+          const sim = (Store.get("sim").data) || {}, gw = sim.gateway || {};
+          if (!gw.connected) { Toast.show("The simulator cannot move time without the engine.", "warn"); return; }
+          if (sim.running) { Toast.show("Auto-run is active — pause it on the Simulator page first.", "warn"); return; }
+          const okc = await confirmDialog({ title: "Advance the market +5 minutes?", body: "The clock moves forward and the engine evaluates every agent at the new time.", ok: "Advance +5 min" });
+          if (!okc) return;
+          const r = await api("/api/market-advance", { method: "POST", body: { seconds: 300 }, timeout: 30000 });
+          const d = r.data || {};
+          if (r.ok && d.ok !== false && !d.error) { Toast.show("Advanced +5 min", "ok"); Store.refresh("sim", "market", "state", "fills"); }
+          else Toast.show("Failed: " + (d.error || r.error), "bad");
+        } },
+      { label: "New order ticket", grp: "Actions", ic: "zap", hash: "#/terminal" },
+    );
+    /* recents (this browser, most recent first) */
+    const recents = (LS.get("recent", [])).filter((p) => navDefs.some((d) => "#/" + d.path === p)).slice(0, 6);
+    if (recents.length) {
+      const seen = new Set();
+      for (const p of recents) {
+        const d = navDefs.find((x) => "#/" + x.path === p);
+        if (!d || seen.has(d.title)) continue;
+        seen.add(d.title);
+        items.push({ label: d.title, grp: "Recent", ic: d.icon || "clock", hash: p, recent: true });
+      }
+    }
     let sel = 0, list;
     const render = (q) => {
-      const f = items.filter((i) => i.label.toLowerCase().includes(q.toLowerCase()));
+      const ql = q.toLowerCase();
+      const f = items.filter((i) => i.label.toLowerCase().includes(ql) || (i.grp || "").toLowerCase().includes(ql));
       sel = Math.min(sel, Math.max(0, f.length - 1));
       list.replaceChildren(...f.map((i, n) => h("div", { class: "pal-item" + (n === sel ? " on" : ""), role: "option", onclick: () => go(i) }, icon(i.ic), i.label, h("span", { class: "grp" }, i.grp))));
       list._f = f;
     };
     let ctl;
-    const go = (i) => { ctl.close().then(() => { location.hash = i.hash; }); };
+    const go = (i) => {
+      if (i.act) { ctl.close().then(() => setTimeout(i.act, 60)); return; }
+      ctl.close().then(() => { location.hash = i.hash; });
+    };
     ctl = Overlay.open({
       kind: "modal", title: "Jump to…", focus: "input",
       render: () => {
@@ -559,10 +646,11 @@ const App = (() => {
     startChrome();
   }
 
-  /* global status chips + clock + alert badge */
+  /* global status chips + context pill + alert badge */
   function startChrome() {
-    const chipEngine = $("#chip-engine"), chipKill = $("#chip-kill"), clock = $("#clock");
-    Store.watch(["market", "alerts"], (D) => {
+    const chipEngine = $("#chip-engine"), chipKill = $("#chip-kill");
+    const pill = $("#ctx-pill");
+    Store.watch(["market", "alerts", "summary"], (D) => {
       const m = D.market || {};
       const on = !!m.connected;
       chipEngine.className = "chip " + (on ? "ok live" : "bad");
@@ -576,16 +664,100 @@ const App = (() => {
       badge.classList.toggle("hide", unread === 0);
       const nb = $("#nav-alert-badge");
       if (nb) { nb.textContent = String(unread); nb.classList.toggle("hide", unread === 0); }
+      const mb = $("#more-badge");
+      if (mb) { mb.textContent = String(unread); mb.classList.toggle("hide", unread === 0); }
       App.market = m;
+      App.summary = D.summary || App.summary;
+      paintPill();
     });
-    const tick = () => {
-      const m = App.market;
-      clock.textContent = m && m.connected && m.time_ns ? "SIM " + F.simTime(m.time_ns) : F.clock();
-    };
+    /* session-scoped uptime probes: one tick per health poll (every 5 s) */
+    App.uptime = { at: [], dash: [], gw: [], db: [], runner: [], res: [] };
+    Store.watch(["health"], (D) => {
+      const hd = D.health || {};
+      const t = Date.now();
+      App.health = hd;
+      const ring = (arr, ok) => { arr.push({ t, ok }); if (arr.length > 240) arr.shift(); };
+      ring(App.uptime.at, true);
+      ring(App.uptime.dash, !!(hd.dashboard && hd.dashboard.ok));
+      ring(App.uptime.gw, !!(hd.gateway && hd.gateway.ok));
+      ring(App.uptime.db, !!(hd.decision_db && hd.decision_db.ok));
+      /* runner ok while it runs, while the user paused it, or before it was ever started (paused by design) */
+      ring(App.uptime.runner, hd.sim ? (!!hd.sim.running || hd.sim.stopped_reason === "paused" || hd.sim.started_at == null) : false);
+      ring(App.uptime.res, !!(hd.results && Object.values(hd.results).some(Boolean)));
+      paintPill();
+      document.dispatchEvent(new CustomEvent("crimson:health"));
+    });
+    if (pill) pill.addEventListener("click", openSessionPanel);
+    const tick = () => paintPill();
     tick(); setInterval(tick, 1000);
     Store.onHealth((streak) => {
       const bar = $("#offline-bar");
       if (bar) bar.classList.toggle("hide", streak < 3);
+    });
+  }
+
+  /* Context pill: sim date · clock · day · open state · data freshness */
+  function paintPill() {
+    const pill = $("#ctx-pill");
+    if (!pill) return;
+    const m = App.market || {}, on = !!m.connected;
+    const ss = m.session;
+    const setDate = $("#ctx-date"), setTime = $("#ctx-time"), setDay = $("#ctx-day"),
+      setOpen = $("#ctx-open"), setFresh = $("#ctx-fresh");
+    if (setDate) setDate.textContent = on && m.time_ns ? F.simDate(m.time_ns) : (ss && ss.day_date) || "—";
+    if (setTime) setTime.textContent = on && m.time_ns ? F.simTime(m.time_ns) : F.clock();
+    if (setDay) setDay.textContent = ss ? "day " + ((ss.day_index ?? 0) + 1) + "/" + (ss.days_total ?? "—") : "—";
+    if (setOpen) {
+      const open = !!(ss && ss.is_open);
+      setOpen.className = "ctx-seg ctx-open " + (on && ss ? (open ? "up" : "warn") : "faint");
+      setOpen.textContent = on && ss ? (open ? "● OPEN" : "● CLOSED") : "● —";
+      setOpen.title = on && ss ? (open ? "Simulated session is open" : "Simulated session is closed") : "Engine offline — session state unknown";
+    }
+    if (setFresh) {
+      /* freshest successful poll across the core resources */
+      let newest = 0;
+      for (const n of ["summary", "market", "state", "equity"]) {
+        const s = Store.S[n];
+        if (s && s.at && !s.err) newest = Math.max(newest, s.at);
+      }
+      const age = newest ? Math.round((Date.now() - newest) / 1000) : null;
+      setFresh.textContent = age === null ? "no data" : age < 5 ? "live" : "data " + F.ago(newest / 1000).replace(" ago", "");
+      setFresh.className = "ctx-seg ctx-fresh " + (age === null ? "bad" : age > 30 ? "warn" : "up");
+    }
+    pill.classList.toggle("offline", !on);
+  }
+
+  /* Session panel behind the context pill: scope, session timeline, freshness */
+  function openSessionPanel() {
+    const m = App.market || {}, on = !!m.connected, ss = m.session;
+    const freshRows = () => Object.keys(Store.S).map((n) => {
+      const s = Store.S[n];
+      const ok = s.at > 0 && !s.err;
+      return ["/api/" + (n === "state" ? "state" : n),
+        !s.at ? "not polled yet" : ok ? F.ago(s.at / 1000) + (s.ms != null ? " · " + F.ms(s.ms) : "") : (s.err || "failed"),
+        !s.at ? "faint" : ok ? "up" : "bad"];
+    });
+    Overlay.open({
+      kind: "sheet", title: "Session & data context",
+      render: () => h("div", { class: "stack" },
+        U.note("crim", h("b", null, "Scope: "), "ABIDES ABM · paper / simulated · one instrument. Times are the engine's simulated clock, not the wall clock."),
+        ss ? U.kv([
+          ["Sim date", ss.day_date || F.simDate(m.time_ns)],
+          ["Sim time", on ? F.simDT(m.time_ns) : "—"],
+          ["Session", ss.is_open ? "Open" : "Closed", ss.is_open ? "up" : "warn"],
+          ["Day", `${(ss.day_index ?? 0) + 1} / ${ss.days_total ?? "—"}`],
+          ["Opens", F.simDT(ss.open_ns)],
+          ["Closes", F.simDT(ss.close_ns)],
+          ["Next open", F.simDT(ss.next_open_ns)],
+        ]) : U.empty("clock", "No session info", on ? "The gateway did not report a session." : "Engine offline — session state is unknown until the gateway is back."),
+        h("div", { class: "lab" }, "Data freshness (this browser session)"),
+        U.table({ rows: freshRows().map((r) => ({ ep: r[0], st: r[1], cls: r[2] })), sortable: false, compact: true, cards: false,
+          cols: [{ k: "ep", label: "Endpoint", cls: "mono" }, { k: "st", label: "Last update", render: (r) => h("span", { class: r.cls }, r.st) }] }).el,
+        h("div", { class: "row" },
+          U.drawerLink("#/markets", "Markets", "btn btn-sm"),
+          U.drawerLink("#/simulator", "Simulator", "btn btn-sm"),
+          U.drawerLink("#/health", "System health", "btn btn-sm")),
+        h("p", { class: "tiny faint" }, "Freshness is measured from this browser's own poll timestamps — no server-side claims.")),
     });
   }
 
@@ -601,7 +773,7 @@ const App = (() => {
     document.body.dataset.bg = p.bg === "off" ? "off" : "on";
   }
 
-  return { page, init, back, openPalette, openMore, reportError, errors: [], market: null, applyPrefs, readSet, unreadAlerts, get idx() { return state.idx; }, defs };
+  return { page, init, back, openPalette, openMore, reportError, errors: [], market: null, summary: null, health: null, uptime: null, setQuery, applyPrefs, readSet, unreadAlerts, get idx() { return state.idx; }, defs };
 })();
 
 window.addEventListener("error", (e) => App.reportError(e.error || e.message));

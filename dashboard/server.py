@@ -170,27 +170,53 @@ def _leaderboard() -> Dict[str, Any]:
 
 
 def _decisions(limit: int = 50, bot: str = "", status: str = "",
-               action: str = "", offset: int = 0) -> Dict[str, Any]:
+               action: str = "", provider: str = "", offset: int = 0,
+               iteration: str = "", row_id: str = "") -> Dict[str, Any]:
+    """Decision log with additive filters.
+
+    bot/status/action/provider accept a single value or a comma-separated
+    list (IN).  ``iteration`` and ``row_id`` narrow to one decision so the
+    UI can deep-link a specific record.
+    """
     if not os.path.exists(DB_PATH):
         return {"rows": [], "summary": {"total": 0}}
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     try:
         where, args = [], []
-        if bot:
-            where.append("bot = ?")
-            args.append(bot)
-        if status:
-            where.append("status = ?")
-            args.append(status)
-        if action:
-            where.append("action = ?")
-            args.append(action)
+
+        def _in(col: str, raw: str) -> None:
+            vals = [v for v in (raw or "").split(",") if v]
+            if not vals:
+                return
+            if len(vals) == 1:
+                where.append(f"{col} = ?")
+                args.append(vals[0])
+            else:
+                where.append(f"{col} IN ({','.join('?' * len(vals))})")
+                args.extend(vals)
+
+        _in("bot", bot)
+        _in("status", status)
+        _in("action", action)
+        _in("provider", provider)
+        if iteration:
+            try:
+                where.append("iteration = ?")
+                args.append(int(iteration))
+            except ValueError:
+                pass
+        if row_id:
+            try:
+                where.append("id = ?")
+                args.append(int(row_id))
+            except ValueError:
+                pass
         wsql = (" WHERE " + " AND ".join(where)) if where else ""
         cur = conn.execute(
-            "SELECT id, wall_ts, bot, iteration, attempt, provider, model, "
-            "status, action, quantity, confidence, reasoning, error, "
-            "latency_ms, risk_note FROM decisions" + wsql +
+            "SELECT id, wall_ts, sim_time_ns, bot, iteration, attempt, "
+            "provider, model, status, action, quantity, confidence, "
+            "reasoning, error, latency_ms, risk_note FROM decisions" + wsql +
             " ORDER BY id DESC LIMIT ? OFFSET ?",
             (*args, int(limit), int(offset)))
         rows = [dict(r) for r in cur.fetchall()]
@@ -207,20 +233,309 @@ def _decisions(limit: int = 50, bot: str = "", status: str = "",
             "SELECT DISTINCT action FROM decisions WHERE action IS NOT NULL"
             " ORDER BY action")
         actions = [r["action"] for r in cur.fetchall()]
+        cur = conn.execute(
+            "SELECT DISTINCT provider FROM decisions"
+            " WHERE provider IS NOT NULL ORDER BY provider")
+        providers = [r["provider"] for r in cur.fetchall()]
     finally:
         conn.close()
     for r in rows:
         r["wall"] = datetime.fromtimestamp(r["wall_ts"], tz=timezone.utc).astimezone(NY).isoformat() if r.get("wall_ts") else ""
     return {"rows": rows,
             "summary": {"total": total, "by_status": by_status,
-                        "bots": bots, "actions": actions}}
+                        "bots": bots, "actions": actions,
+                        "providers": providers}}
+
+
+def _attach_decisions(items: List[Dict[str, Any]]) -> None:
+    """Attach decision references to fills/orders (additive, best-effort).
+
+    The gateway records ``decision_iteration`` on orders placed by the LLM
+    strategy; the decision row lives in decisions.db keyed by (bot, iteration)
+    where bot == account name for benchmark runs.  Nothing is inferred when
+    the join misses — the field is simply left absent.
+    """
+    refs: Dict[tuple, Optional[Dict[str, Any]]] = {}
+    for it in items:
+        di = it.get("decision_iteration")
+        if di is None or not it.get("account"):
+            continue
+        try:
+            refs.setdefault((str(it["account"]), int(di)), None)
+        except (TypeError, ValueError):
+            continue
+    if not refs or not os.path.exists(DB_PATH):
+        return
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        conn.row_factory = sqlite3.Row
+        keys = list(refs)
+        ors = " OR ".join("(bot = ? AND iteration = ?)" for _ in keys)
+        flat: List[Any] = []
+        for k in keys:
+            flat.extend(k)
+        for r in conn.execute(
+                f"SELECT id, bot, iteration, sim_time_ns, wall_ts "
+                f"FROM decisions WHERE {ors}", flat):
+            refs[(r["bot"], r["iteration"])] = dict(r)
+        conn.close()
+    except Exception:  # noqa: BLE001 — attribution is optional
+        return
+    for it in items:
+        di = it.get("decision_iteration")
+        if di is None or not it.get("account"):
+            continue
+        try:
+            rec = refs.get((str(it["account"]), int(di)))
+        except (TypeError, ValueError):
+            continue
+        if not rec:
+            continue
+        it["decision_id"] = rec["id"]
+        it["decision_bot"] = rec["bot"]
+        if rec.get("sim_time_ns") and it.get("time_ns"):
+            it["decision_delta_s"] = round(
+                (int(it["time_ns"]) - int(rec["sim_time_ns"])) / 1e9, 3)
 
 
 def _fills(limit: int = 100) -> List[Dict[str, Any]]:
     gw = _http_json(f"{GATEWAY_URL}/fills?since=0")
     if not gw:
         return []
-    return list(reversed(gw.get("fills", [])[-limit:]))
+    fills = list(reversed(gw.get("fills", [])[-limit:]))
+    _attach_decisions(fills)
+    return fills
+
+
+# --------------------------------------------------- account snapshots
+def _snap_db_path() -> str:
+    """Per-gateway snapshot store: a test instance (fake gateway on another
+    port) must never mix its synthetic rows into the live engine's history."""
+    try:
+        gport = urlparse(GATEWAY_URL).port or 8711
+    except Exception:  # noqa: BLE001
+        gport = 8711
+    return os.path.join(ROOT, "data", "db", f"ui_snapshots_{gport}.db")
+
+
+SNAP_DB = _snap_db_path()
+_SNAP_DDL = """
+CREATE TABLE IF NOT EXISTS account_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL,
+    account TEXT NOT NULL,
+    cash_cents INTEGER,
+    qty INTEGER,
+    mid_cents INTEGER,
+    equity_cents INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_snap_acct_ts ON account_snapshots(account, ts);
+"""
+
+
+def snapshot_accounts() -> int:
+    """Record one equity point per live account (real gateway state only)."""
+    gw = _gateway()
+    if not gw.get("connected") or not gw.get("accounts"):
+        return 0
+    mkt = gw.get("market") or {}
+    mid = int(mkt.get("mid_cents") or mkt.get("last_trade_cents") or 0)
+    sym = mkt.get("symbol")
+    try:
+        os.makedirs(os.path.dirname(SNAP_DB), exist_ok=True)
+        conn = sqlite3.connect(SNAP_DB)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.executescript(_SNAP_DDL)
+        now = time.time()
+        n = 0
+        for name, acc in gw["accounts"].items():
+            cash = acc.get("cash_usd")
+            if cash is None:
+                cash = (acc.get("cash_cents") or 0) / 100.0
+            pos = acc.get("positions") or {}
+            qty = int(pos.get(sym) or 0) if sym else 0
+            conn.execute(
+                "INSERT INTO account_snapshots "
+                "(ts, account, cash_cents, qty, mid_cents, equity_cents) "
+                "VALUES (?,?,?,?,?,?)",
+                (now, name, int(round(cash * 100)), qty, mid,
+                 int(round((cash + qty * mid / 100.0) * 100))))
+            n += 1
+        conn.commit()
+        conn.close()
+        return n
+    except Exception:  # noqa: BLE001 — snapshots must never break the API
+        return 0
+
+
+def _snapshots(limit: int = 500, account: str = "") -> Dict[str, Any]:
+    if not os.path.exists(SNAP_DB):
+        return {"snapshots": [], "note": "no snapshots recorded yet"}
+    try:
+        conn = sqlite3.connect(SNAP_DB)
+        conn.row_factory = sqlite3.Row
+        if account:
+            rows = conn.execute(
+                "SELECT ts, account, cash_cents, qty, mid_cents, equity_cents "
+                "FROM account_snapshots WHERE account = ? "
+                "ORDER BY ts DESC LIMIT ?", (account, int(limit))).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT ts, account, cash_cents, qty, mid_cents, equity_cents "
+                "FROM account_snapshots ORDER BY ts DESC LIMIT ?",
+                (int(limit),)).fetchall()
+        first = conn.execute(
+            "SELECT MIN(ts) FROM account_snapshots").fetchone()[0]
+        conn.close()
+        return {"snapshots": [dict(r) for r in reversed(rows)],
+                "first_ts": first,
+                "note": "sampled from live gateway state (this dashboard host)"}
+    except Exception as e:  # noqa: BLE001
+        return {"snapshots": [], "error": str(e)}
+
+
+# ------------------------------------------------------- runs archive
+RUNS_DIR = os.path.join(RESULTS, "runs")
+_RUN_KEEP = 20
+
+
+def _archive_runs_once(baseline: Dict[str, float]) -> None:
+    """Copy the current result bundle into runs/<ts>/ when it changes.
+
+    Additive history only — the live files stay exactly where the benchmark
+    writes them, and nothing is archived until a NEW run lands.
+    """
+    try:
+        # the JSON results files are written last by the benchmark — use them
+        # as the trigger so one run produces exactly one bundle
+        changed = False
+        for trig in ("shared_results.json", "isolated_results.json"):
+            p = os.path.join(RESULTS, trig)
+            if not os.path.exists(p):
+                continue
+            m = os.path.getmtime(p)
+            if trig not in baseline:
+                continue  # first sighting: baseline only, nothing new yet
+            if baseline[trig] != m:
+                changed = True
+        if not changed:
+            return
+        os.makedirs(RUNS_DIR, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        dest = os.path.join(RUNS_DIR, stamp)
+        os.makedirs(dest, exist_ok=True)
+        for f in ("shared_results.json", "shared_equity.csv",
+                  "shared_prices.csv", "isolated_results.json"):
+            src = os.path.join(RESULTS, f)
+            if os.path.exists(src):
+                with open(src, "rb") as a, open(os.path.join(dest, f), "wb") as b:
+                    b.write(a.read())
+        meta = {"archived_at": datetime.now(timezone.utc).isoformat(),
+                "files": sorted(os.listdir(dest))}
+        with open(os.path.join(dest, "manifest.json"), "w",
+                  encoding="utf-8") as fh:
+            json.dump(meta, fh, indent=1)
+        # prune: keep the newest _RUN_KEEP bundles
+        dirs = sorted(d for d in os.listdir(RUNS_DIR)
+                      if os.path.isdir(os.path.join(RUNS_DIR, d)))
+        for d in dirs[:-_RUN_KEEP]:
+            for f in os.listdir(os.path.join(RUNS_DIR, d)):
+                os.remove(os.path.join(RUNS_DIR, d, f))
+            os.rmdir(os.path.join(RUNS_DIR, d))
+    except Exception:  # noqa: BLE001 — archiving must never crash the server
+        return
+
+
+def _runs_list() -> Dict[str, Any]:
+    if not os.path.isdir(RUNS_DIR):
+        return {"runs": []}
+    out = []
+    for d in sorted(os.listdir(RUNS_DIR), reverse=True):
+        dp = os.path.join(RUNS_DIR, d)
+        if not os.path.isdir(dp):
+            continue
+        entry: Dict[str, Any] = {"id": d}
+        mp = os.path.join(dp, "manifest.json")
+        if os.path.exists(mp):
+            try:
+                with open(mp, encoding="utf-8") as fh:
+                    entry.update(json.load(fh))
+            except Exception:  # noqa: BLE001
+                pass
+        rp = os.path.join(dp, "shared_results.json")
+        if os.path.exists(rp):
+            try:
+                with open(rp, encoding="utf-8") as fh:
+                    res = json.load(fh)
+                entry["bots"] = len(res.get("per_bot") or {})
+                entry["mode"] = (res.get("config") or {}).get("mode")
+                entry["config"] = res.get("config")
+            except Exception:  # noqa: BLE001
+                pass
+        entry["has_equity"] = os.path.exists(
+            os.path.join(dp, "shared_equity.csv"))
+        out.append(entry)
+    return {"runs": out}
+
+
+def _run_bundle(run_id: str) -> Dict[str, Any]:
+    safe = os.path.basename(run_id)
+    dp = os.path.join(RUNS_DIR, safe)
+    if not os.path.isdir(dp):
+        return {"error": "unknown run"}
+    out: Dict[str, Any] = {"id": safe}
+    for key, fname in (("shared", "shared_results.json"),
+                       ("isolated", "isolated_results.json")):
+        p = os.path.join(dp, fname)
+        if os.path.exists(p):
+            try:
+                with open(p, encoding="utf-8") as fh:
+                    out[key] = json.load(fh)
+            except Exception:  # noqa: BLE001
+                out[key] = None
+    eq = os.path.join(dp, "shared_equity.csv")
+    if os.path.exists(eq):
+        with open(eq, newline="", encoding="utf-8") as fh:
+            out["equity"] = list(csv.DictReader(fh))
+    mp = os.path.join(dp, "manifest.json")
+    if os.path.exists(mp):
+        try:
+            with open(mp, encoding="utf-8") as fh:
+                out["manifest"] = json.load(fh)
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def _snapshot_loop() -> None:
+    """Sample live account equity every 30 s while the gateway is reachable."""
+    while True:
+        try:
+            snapshot_accounts()
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(30)
+
+
+def _runs_loop() -> None:
+    """Watch result files; archive a bundle whenever a new run lands."""
+    baseline: Dict[str, float] = {}
+    for f in ("shared_results.json", "shared_equity.csv",
+              "isolated_results.json"):
+        p = os.path.join(RESULTS, f)
+        if os.path.exists(p):
+            baseline[f] = os.path.getmtime(p)
+    while True:
+        time.sleep(10)
+        try:
+            _archive_runs_once(baseline)
+            for f in ("shared_results.json", "shared_equity.csv",
+                      "isolated_results.json"):
+                p = os.path.join(RESULTS, f)
+                if os.path.exists(p):
+                    baseline[f] = os.path.getmtime(p)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _health() -> Dict[str, Any]:
@@ -366,6 +681,10 @@ class _SimRunner:
                 with self.lock:
                     self.last = {"at": time.time(), "result": trimmed,
                                  "error": None}
+                try:
+                    snapshot_accounts()  # equity point per advanced step
+                except Exception:  # noqa: BLE001
+                    pass
                 if trimmed["days_exhausted"]:
                     with self.lock:
                         self.running = False
@@ -621,7 +940,12 @@ class Handler(BaseHTTPRequestHandler):
                            "/api/cancel": "/cancel",
                            "/api/account": "/account"}[path]
                 try:
-                    return self._json(_gw_post(gw_path, body))
+                    out = _gw_post(gw_path, body)
+                    # record an equity point after every real mutation
+                    if isinstance(out, dict) and out.get("ok") is not False:
+                        threading.Thread(target=snapshot_accounts, daemon=True,
+                                         name="snap-after-mut").start()
+                    return self._json(out)
                 except Exception as e:  # noqa: BLE001
                     return self._json(
                         {"ok": False,
@@ -700,6 +1024,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not gs or not gs.get("ready", True):
                     return self._json({"ready": False, "connected": False})
                 gs["connected"] = True
+                _attach_decisions(gs.get("orders") or [])
                 return self._json(gs)
             if path == "/api/health":
                 return self._json(_health())
@@ -710,6 +1035,9 @@ class Handler(BaseHTTPRequestHandler):
                     bot=(q.get("bot") or [""])[0],
                     status=(q.get("status") or [""])[0],
                     action=(q.get("action") or [""])[0],
+                    provider=(q.get("provider") or [""])[0],
+                    iteration=(q.get("iteration") or [""])[0],
+                    row_id=(q.get("id") or [""])[0],
                     offset=int((q.get("offset") or ["0"])[0])))
             if path == "/api/models":
                 return self._json(_models_api())
@@ -721,6 +1049,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(_alerts())
             if path == "/api/fills":
                 return self._json({"fills": _fills(50)})
+            if path == "/api/snapshots":
+                q = parse_qs(urlparse(self.path).query)
+                return self._json(_snapshots(
+                    limit=int((q.get("limit") or ["500"])[0]),
+                    account=(q.get("account") or [""])[0]))
+            if path == "/api/runs":
+                return self._json(_runs_list())
+            if path == "/api/run":
+                q = parse_qs(urlparse(self.path).query)
+                return self._json(_run_bundle((q.get("id") or [""])[0]))
             if path.startswith("/api/export/"):
                 name = path.rsplit("/", 1)[-1]
                 table = {"equity": _csv_file("shared_equity"),
@@ -741,6 +1079,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> int:
+    threading.Thread(target=_snapshot_loop, daemon=True,
+                     name="snap-sampler").start()
+    threading.Thread(target=_runs_loop, daemon=True,
+                     name="runs-archiver").start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"dashboard listening on 0.0.0.0:{PORT} "
           f"(gateway={GATEWAY_URL})", flush=True)

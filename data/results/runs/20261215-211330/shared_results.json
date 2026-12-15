@@ -1,0 +1,406 @@
+{
+  "mode": "shared",
+  "config": {
+    "mode": "shared",
+    "seed": 42,
+    "symbol": "ABM",
+    "starting_cash_usd": 100000,
+    "interval_s": 60
+  },
+  "wall_s": 1.4,
+  "iterations": 12,
+  "stopped_reason": "max_iterations",
+  "per_bot": {
+    "bl_random": {
+      "type": "RandomStrategy",
+      "iterations": 12,
+      "reason": "max_iterations",
+      "fills": 4,
+      "buy_fills": 3,
+      "sell_fills": 1,
+      "final": {
+        "cash": 90004.65,
+        "position_qty": 10,
+        "equity": 99998.3
+      }
+    },
+    "bl_ma_crossover": {
+      "type": "MACrossoverStrategy",
+      "iterations": 12,
+      "reason": "max_iterations",
+      "fills": 2,
+      "buy_fills": 1,
+      "sell_fills": 1,
+      "final": {
+        "cash": 95002.95,
+        "position_qty": 5,
+        "equity": 99999.77
+      }
+    },
+    "bl_buy_hold": {
+      "type": "BuyHoldStrategy",
+      "iterations": 12,
+      "reason": "max_iterations",
+      "fills": 1,
+      "buy_fills": 1,
+      "sell_fills": 0,
+      "final": {
+        "cash": 50016.0,
+        "position_qty": 50,
+        "equity": 99984.25
+      }
+    }
+  },
+  "equity": [
+    {
+      "iteration": 1,
+      "time": "2021-02-06T09:31:10-05:00",
+      "bot": "bl_random",
+      "cash": 100000.0,
+      "position_qty": 0,
+      "equity": 100000.0
+    },
+    {
+      "iteration": 1,
+      "time": "2021-02-06T09:31:10-05:00",
+      "bot": "bl_ma_crossover",
+      "cash": 100000.0,
+      "position_qty": 0,
+      "equity": 100000.0
+    },
+    {
+      "iteration": 1,
+      "time": "2021-02-06T09:31:10-05:00",
+      "bot": "bl_buy_hold",
+      "cash": 100000.0,
+      "position_qty": 0,
+      "equity": 100000.0
+    },
+    {
+      "iteration": 2,
+      "time": "2021-02-06T09:32:10-05:00",
+      "bot": "bl_random",
+      "cash": 100000.0,
+      "position_qty": 0,
+      "equity": 100000.0
+    },
+    {
+      "iteration": 2,
+      "time": "2021-02-06T09:32:10-05:00",
+      "bot": "bl_ma_crossover",
+      "cash": 100000.0,
+      "position_qty": 0,
+      "equity": 100000.0
+    },
+    {
+      "iteration": 2,
+      "time": "2021-02-06T09:32:10-05:00",
+      "bot": "bl_buy_hold",
+      "cash": 50016.0,
+      "position_qty": 50,
+      "equity": 100000.75
+    },
+    {
+      "iteration": 3,
+      "time": "2021-02-06T09:33:10-05:00",
+      "bot": "bl_random",
+      "cash": 100000.0,
+      "position_qty": 0,
+      "equity": 100000.0
+    },
+    {
+      "iteration": 3,
+      "time": "2021-02-06T09:33:10-05:00",
+      "bot": "bl_ma_crossover",
+      "cash": 100000.0,
+      "position_qty": 0,
+      "equity": 100000.0
+    },
+    {
+      "iteration": 3,
+      "time": "2021-02-06T09:33:10-05:00",
+      "bot": "bl_buy_hold",
+      "cash": 50016.0,
+      "position_qty": 50,
+      "equity": 99999.25
+    },
+    {
+      "iteration": 4,
+      "time": "2021-02-06T09:34:10-05:00",
+      "bot": "bl_random",
+      "cash": 95001.6,
+      "position_qty": 5,
+      "equity": 99999.98
+    },
+    {
+      "iteration": 4,
+      "time": "2021-02-06T09:34:10-05:00",
+      "bot": "bl_ma_crossover",
+      "cash": 100000.0,
+      "position_qty": 0,
+      "equity": 100000.0
+    },
+    {
+      "iteration": 4,
+      "time": "2021-02-06T09:34:10-05:00",
+      "bot": "bl_buy_hold",
+      "cash": 50016.0,
+      "position_qty": 50,
+      "equity": 99999.75
+    },
+    {
+      "iteration": 5,
+      "time": "2021-02-06T09:35:10-05:00",
+      "bot": "bl_random",
+      "cash": 95001.6,
+      "position_qty": 5,
+      "equity": 99999.78
+    },
+    {
+      "iteration": 5,
+      "time": "2021-02-06T09:35:10-05:00",
+      "bot": "bl_ma_crossover",
+      "cash": 100000.0,
+      "position_qty": 0,
+      "equity": 100000.0
+    },
+    {
+      "iteration": 5,
+      "time": "2021-02-06T09:35:10-05:00",
+      "bot": "bl_buy_hold",
+      "cash": 50016.0,
+      "position_qty": 50,
+      "equity": 99997.75
+    },
+    {
+      "iteration": 6,
+      "time": "2021-02-06T09:36:10-05:00",
+      "bot": "bl_random",
+      "cash": 95001.6,
+      "position_qty": 5,
+      "equity": 99999.35
+    },
+    {
+      "iteration": 6,
+      "time": "2021-02-06T09:36:10-05:00",
+      "bot": "bl_ma_crossover",
+      "cash": 100000.0,
+      "position_qty": 0,
+      "equity": 100000.0
+    },
+    {
+      "iteration": 6,
+      "time": "2021-02-06T09:36:10-05:00",
+      "bot": "bl_buy_hold",
+      "cash": 50016.0,
+      "position_qty": 50,
+      "equity": 99993.5
+    },
+    {
+      "iteration": 7,
+      "time": "2021-02-06T09:37:10-05:00",
+      "bot": "bl_random",
+      "cash": 95001.6,
+      "position_qty": 5,
+      "equity": 99999.23
+    },
+    {
+      "iteration": 7,
+      "time": "2021-02-06T09:37:10-05:00",
+      "bot": "bl_ma_crossover",
+      "cash": 100000.0,
+      "position_qty": 0,
+      "equity": 100000.0
+    },
+    {
+      "iteration": 7,
+      "time": "2021-02-06T09:37:10-05:00",
+      "bot": "bl_buy_hold",
+      "cash": 50016.0,
+      "position_qty": 50,
+      "equity": 99992.25
+    },
+    {
+      "iteration": 8,
+      "time": "2021-02-06T09:38:10-05:00",
+      "bot": "bl_random",
+      "cash": 99999.1,
+      "position_qty": 0,
+      "equity": 99999.1
+    },
+    {
+      "iteration": 8,
+      "time": "2021-02-06T09:38:10-05:00",
+      "bot": "bl_ma_crossover",
+      "cash": 100000.0,
+      "position_qty": 0,
+      "equity": 100000.0
+    },
+    {
+      "iteration": 8,
+      "time": "2021-02-06T09:38:10-05:00",
+      "bot": "bl_buy_hold",
+      "cash": 50016.0,
+      "position_qty": 50,
+      "equity": 99988.25
+    },
+    {
+      "iteration": 9,
+      "time": "2021-02-06T09:39:10-05:00",
+      "bot": "bl_random",
+      "cash": 95001.65,
+      "position_qty": 5,
+      "equity": 99998.52
+    },
+    {
+      "iteration": 9,
+      "time": "2021-02-06T09:39:10-05:00",
+      "bot": "bl_ma_crossover",
+      "cash": 100000.0,
+      "position_qty": 0,
+      "equity": 100000.0
+    },
+    {
+      "iteration": 9,
+      "time": "2021-02-06T09:39:10-05:00",
+      "bot": "bl_buy_hold",
+      "cash": 50016.0,
+      "position_qty": 50,
+      "equity": 99984.75
+    },
+    {
+      "iteration": 10,
+      "time": "2021-02-06T09:40:10-05:00",
+      "bot": "bl_random",
+      "cash": 90004.65,
+      "position_qty": 10,
+      "equity": 99998.7
+    },
+    {
+      "iteration": 10,
+      "time": "2021-02-06T09:40:10-05:00",
+      "bot": "bl_ma_crossover",
+      "cash": 100000.0,
+      "position_qty": 0,
+      "equity": 100000.0
+    },
+    {
+      "iteration": 10,
+      "time": "2021-02-06T09:40:10-05:00",
+      "bot": "bl_buy_hold",
+      "cash": 50016.0,
+      "position_qty": 50,
+      "equity": 99986.25
+    },
+    {
+      "iteration": 11,
+      "time": "2021-02-06T09:41:10-05:00",
+      "bot": "bl_random",
+      "cash": 90004.65,
+      "position_qty": 10,
+      "equity": 99998.6
+    },
+    {
+      "iteration": 11,
+      "time": "2021-02-06T09:41:10-05:00",
+      "bot": "bl_ma_crossover",
+      "cash": 100000.0,
+      "position_qty": 0,
+      "equity": 100000.0
+    },
+    {
+      "iteration": 11,
+      "time": "2021-02-06T09:41:10-05:00",
+      "bot": "bl_buy_hold",
+      "cash": 50016.0,
+      "position_qty": 50,
+      "equity": 99985.75
+    },
+    {
+      "iteration": 12,
+      "time": "2021-02-06T09:42:10-05:00",
+      "bot": "bl_random",
+      "cash": 90004.65,
+      "position_qty": 10,
+      "equity": 99998.3
+    },
+    {
+      "iteration": 12,
+      "time": "2021-02-06T09:42:10-05:00",
+      "bot": "bl_ma_crossover",
+      "cash": 95002.95,
+      "position_qty": 5,
+      "equity": 99999.77
+    },
+    {
+      "iteration": 12,
+      "time": "2021-02-06T09:42:10-05:00",
+      "bot": "bl_buy_hold",
+      "cash": 50016.0,
+      "position_qty": 50,
+      "equity": 99984.25
+    }
+  ],
+  "prices": [
+    {
+      "iteration": 1,
+      "time": "2021-02-06T09:31:10-05:00",
+      "mid_cents": 99966.5
+    },
+    {
+      "iteration": 2,
+      "time": "2021-02-06T09:32:10-05:00",
+      "mid_cents": 99969.5
+    },
+    {
+      "iteration": 3,
+      "time": "2021-02-06T09:33:10-05:00",
+      "mid_cents": 99966.5
+    },
+    {
+      "iteration": 4,
+      "time": "2021-02-06T09:34:10-05:00",
+      "mid_cents": 99967.5
+    },
+    {
+      "iteration": 5,
+      "time": "2021-02-06T09:35:10-05:00",
+      "mid_cents": 99963.5
+    },
+    {
+      "iteration": 6,
+      "time": "2021-02-06T09:36:10-05:00",
+      "mid_cents": 99955.0
+    },
+    {
+      "iteration": 7,
+      "time": "2021-02-06T09:37:10-05:00",
+      "mid_cents": 99952.5
+    },
+    {
+      "iteration": 8,
+      "time": "2021-02-06T09:38:10-05:00",
+      "mid_cents": 99944.5
+    },
+    {
+      "iteration": 9,
+      "time": "2021-02-06T09:39:10-05:00",
+      "mid_cents": 99937.5
+    },
+    {
+      "iteration": 10,
+      "time": "2021-02-06T09:40:10-05:00",
+      "mid_cents": 99940.5
+    },
+    {
+      "iteration": 11,
+      "time": "2021-02-06T09:41:10-05:00",
+      "mid_cents": 99939.5
+    },
+    {
+      "iteration": 12,
+      "time": "2021-02-06T09:42:10-05:00",
+      "mid_cents": 99936.5
+    }
+  ]
+}

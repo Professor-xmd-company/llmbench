@@ -72,7 +72,9 @@ U.tabs = function (tabs, value, onChange) {
 U.table = function (o) {
   const state = { key: o.sortKey || null, dir: o.sortDir || -1 };
   const wrap = h("div", { class: "tbl-wrap" + (o.scrollY ? " tbl-scroll-y" : "") });
+  const visCols = () => o.cols.filter((c) => !(o.hidden && o.hidden.has(c.k)));
   function paint() {
+    const cols = visCols();
     let rows = (o.rows || []).slice();
     if (state.key) {
       const col = o.cols.find((c) => c.k === state.key);
@@ -80,10 +82,10 @@ U.table = function (o) {
     }
     if (o.limit) rows = rows.slice(0, o.limit);
     if (!rows.length) { wrap.replaceChildren(o.empty || U.empty("inbox", "Nothing here yet")); return; }
-    const head = h("tr", null, o.cols.map((c) => h("th", { class: (c.num ? "num " : "") + (c.sortable !== false && o.sortable !== false && (c.sort || c.k) ? "sortable " : "") + (c.cls || ""), onclick: c.sortable === false || o.sortable === false ? null : () => { if (state.key === c.k) state.dir *= -1; else { state.key = c.k; state.dir = c.num ? -1 : 1; } paint(); }, "aria-sort": state.key === c.k ? (state.dir > 0 ? "ascending" : "descending") : null }, c.label, state.key === c.k ? h("span", { class: "arr" }, state.dir > 0 ? "▲" : "▼") : null)));
+    const head = h("tr", null, cols.map((c) => h("th", { class: (c.num ? "num " : "") + (c.sortable !== false && o.sortable !== false && (c.sort || c.k) ? "sortable " : "") + (c.cls || ""), onclick: c.sortable === false || o.sortable === false ? null : () => { if (state.key === c.k) state.dir *= -1; else { state.key = c.k; state.dir = c.num ? -1 : 1; } paint(); }, "aria-sort": state.key === c.k ? (state.dir > 0 ? "ascending" : "descending") : null }, c.label, state.key === c.k ? h("span", { class: "arr" }, state.dir > 0 ? "▲" : "▼") : null)));
     const body = rows.map((r) => {
       const tr = h("tr", { class: (o.onRow ? "click " : "") + (o.rowCls ? o.rowCls(r) || "" : ""), tabindex: o.onRow ? "0" : null, onclick: o.onRow ? () => o.onRow(r) : null, onkeydown: o.onRow ? (e) => { if (e.key === "Enter") o.onRow(r); } : null });
-      for (const c of o.cols) {
+      for (const c of cols) {
         const v = c.render ? c.render(r) : r[c.k];
         tr.appendChild(h("td", { class: (c.num ? "num " : "") + (c.cls || ""), "data-label": c.label }, v === undefined || v === null || v === "" ? "—" : v));
       }
@@ -92,7 +94,7 @@ U.table = function (o) {
     wrap.replaceChildren(h("table", { class: "tbl " + (o.compact ? "compact " : "") + (o.cards === false ? "" : "cards ") + (o.cls || "") }, h("thead", null, head), h("tbody", null, body)));
   }
   paint();
-  return { el: wrap, update(rows) { o.rows = rows; paint(); }, state };
+  return { el: wrap, update(rows) { o.rows = rows; paint(); }, repaint: paint, state };
 };
 
 U.kv = (pairs) => h("dl", { class: "kv" }, pairs.map(([k, v, cls]) => [h("dt", null, k), h("dd", { class: cls || "" }, v === undefined || v === null || v === "" ? "—" : v)]));
@@ -116,11 +118,63 @@ U.copyBlock = (text, label) => h("div", { class: "copyrow" }, h("pre", { class: 
 
 U.csvBtn = (name, label) => h("a", { class: "btn btn-sm", href: "/api/export/" + name, download: name + ".csv" }, icon("download"), label || "CSV");
 
+/* freshness stamp for Store-backed data — honest "when did WE last see it" */
+U.fresh = function (names, cls) {
+  const compute = () => {
+    let newest = 0, failed = false, pending = false;
+    for (const n of [].concat(names)) {
+      const s = Store.S[n];
+      if (!s) continue;
+      if (!s.at) { pending = true; continue; }
+      if (s.err) failed = true;
+      newest = Math.max(newest, s.at);
+    }
+    const age = newest ? Math.round((Date.now() - newest) / 1000) : null;
+    const text = failed ? "stale" : age === null ? "loading…" : age < 5 ? "live" : "updated " + F.ago(newest / 1000).replace(" ago", "");
+    const kind = failed || age === null ? (pending ? "" : "bad") : age > 30 ? "warn" : "ok";
+    const title = newest ? "Last successful poll " + new Date(newest).toLocaleTimeString("en-GB", { hour12: false }) : "No poll yet";
+    return { text, kind, title };
+  };
+  const first = compute();
+  const el = h("span", { class: "fresh " + first.kind + " " + (cls || ""), title: first.title }, first.text);
+  /* self-updating: the chip is mounted once in a panel header, so it must
+     tick on its own; stop as soon as it leaves the document */
+  const iv = setInterval(() => {
+    if (!document.contains(el)) { clearInterval(iv); return; }
+    const c = compute();
+    el.textContent = c.text;
+    el.className = "fresh " + c.kind + " " + (cls || "");
+    el.title = c.title;
+  }, 1000);
+  return el;
+};
+
+/* column visibility picker (Coinbase-style density control) */
+U.colPicker = function (key, cols, hidden, onChange) {
+  return h("button", { class: "btn btn-sm", type: "button", title: "Choose visible columns",
+    onclick: () => {
+      const c = Overlay.open({
+        kind: "sheet", title: "Visible columns",
+        render: () => h("div", { class: "stack" }, h("p", { class: "tiny faint" }, "Saved in this browser for this table."),
+          h("div", { class: "stack", style: { gap: "8px" } }, cols.map((col) => h("label", { class: "check" },
+            h("input", { type: "checkbox", checked: !hidden.has(col.k), onchange: (e) => { e.target.checked ? hidden.delete(col.k) : hidden.add(col.k); LS.set("cols." + key, Array.from(hidden)); onChange(); } }),
+            col.label || col.k)))),
+        footer: [h("button", { class: "btn", onclick: () => { hidden.clear(); LS.set("cols." + key, []); onChange(); c.close(); } }, "Reset all"),
+                 h("button", { class: "btn btn-primary", onclick: () => c.close() }, "Done")],
+      });
+    } }, icon("list"), "Columns");
+};
+U.colsGet = (key) => new Set(LS.get("cols." + key, []));
+
 U.offline = function (what) {
   return U.note("warn", h("b", null, "Trading engine offline. "), what || "Live market data is unavailable. Recorded benchmark data is shown where it exists.");
 };
 
 U.botLink = (name) => h("a", { href: "#/bots/" + encodeURIComponent(name), class: "crim", style: { fontWeight: 650 } }, name);
+
+/* link inside an overlay: close the overlay first, then navigate (no history race) */
+U.drawerLink = (href, label, cls) => h("a", { class: cls || "pill-link crim", href,
+  onclick: (e) => { e.preventDefault(); Overlay.closeAll().then(() => { location.hash = href; }); } }, label);
 
 U.sideChip = (s) => h("span", { class: "chip " + (s === "buy" ? "ok" : "bad") }, String(s || "").toUpperCase());
 U.statusChip = function (s) {

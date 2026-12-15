@@ -65,13 +65,16 @@ class GatewayClient:
 
     def submit_order(self, account: str, side: str, quantity: int,
                      order_type: str = "market",
-                     limit_price: Optional[float] = None) -> Dict[str, Any]:
+                     limit_price: Optional[float] = None,
+                     decision_iteration: Optional[int] = None) -> Dict[str, Any]:
         body: Dict[str, Any] = {
             "account": account, "side": side, "quantity": quantity,
             "order_type": order_type,
         }
         if limit_price is not None:
             body["limit_price"] = limit_price
+        if decision_iteration is not None:
+            body["decision_iteration"] = int(decision_iteration)
         return self._request("POST", "/order", json_body=body)
 
     def cancel_order(self, account: str, order_id: int) -> Dict[str, Any]:

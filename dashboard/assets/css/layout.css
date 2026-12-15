@@ -143,3 +143,17 @@ body.can-back .back-btn { display: inline-flex; }
   .panel::before { display: none; }
   .muted, .faint { color: #444 !important; }
 }
+
+/* group hairlines: pre-attentive orientation on the nav rail (muted,2px) */
+.nav-link { --grp-c: var(--ink-4); }
+.nav-link[data-group="Trading"]   { --grp-c: rgba(220, 20, 60, .65); }
+.nav-link[data-group="Account"]   { --grp-c: rgba(244, 180, 86, .55); }
+.nav-link[data-group="Analysis"]  { --grp-c: rgba(143, 214, 184, .5); }
+.nav-link[data-group="Benchmark"] { --grp-c: rgba(255, 157, 176, .5); }
+.nav-link[data-group="Monitor"]   { --grp-c: rgba(207, 211, 220, .45); }
+.nav-link::after {
+  content: ""; position: absolute; left: -10px; top: 11px; bottom: 11px;
+  width: 2px; border-radius: 0 2px 2px 0; background: var(--grp-c);
+  opacity: .8; pointer-events: none;
+}
+.nav-link.on::after { display: none; }

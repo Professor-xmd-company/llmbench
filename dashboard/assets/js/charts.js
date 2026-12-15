@@ -77,6 +77,13 @@ Charts.lines = function (box, opt) {
     if (!isFinite(x0)) return null;
     if (cfg.zero) { y0 = Math.min(y0, 0); y1 = Math.max(y1, 0); }
     if (y1 === y0) { y1 += 1; y0 -= 1; }
+    /* minSpan: never render noise as a cliff — keep a floor on the y-range */
+    if (cfg.minSpan && (y1 - y0) < cfg.minSpan) {
+      const c = (y0 + y1) / 2;
+      y0 = c - cfg.minSpan / 2; y1 = c + cfg.minSpan / 2;
+      if (cfg.baseline !== undefined) { y0 = Math.min(y0, cfg.baseline); y1 = Math.max(y1, cfg.baseline); }
+      if (cfg.zero) { y0 = Math.min(y0, 0); y1 = Math.max(y1, 0); }
+    }
     const m = (y1 - y0) * 0.08; y0 -= m; y1 += m;
     if (x1 === x0) x1 = x0 + 1;
     return { x0, x1, y0, y1 };
@@ -361,6 +368,93 @@ Charts.candles = function (box, opt) {
   };
   last.len = (cfg.bars || []).length; draw();
   return api;
+};
+
+/* ---------------------------------------------------------------- scatter
+   cfg: { points:[{label,x,y,color}], xLabel, yLabel, xFmt, yFmt, tipFmt,
+          xRef, yRef, quadLabels:[tl,tr,bl,br], onClick }                     */
+Charts.scatter = function (box, opt) {
+  box.replaceChildren();
+  const o = _fit(box), tip = _tip(box);
+  let cfg = opt, hover = -1;
+  const pad = { l: 56, r: 16, t: 16, b: 34 };
+  let xs = [], ys = [], rects = [];
+  function dom() {
+    const pts = cfg.points || [];
+    if (!pts.length) return null;
+    let x0 = Math.min(...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x));
+    let y0 = Math.min(...pts.map((p) => p.y)), y1 = Math.max(...pts.map((p) => p.y));
+    if (cfg.xRef !== undefined) { x0 = Math.min(x0, cfg.xRef); x1 = Math.max(x1, cfg.xRef); }
+    if (cfg.yRef !== undefined) { y0 = Math.min(y0, cfg.yRef); y1 = Math.max(y1, cfg.yRef); }
+    if (x1 === x0) { x1 += 1; x0 -= 1; }
+    if (y1 === y0) { y1 += 1; y0 -= 1; }
+    const mx = (x1 - x0) * 0.1, my = (y1 - y0) * 0.12;
+    return { x0: x0 - mx, x1: x1 + mx, y0: y0 - my, y1: y1 + my };
+  }
+  function draw() {
+    const ctx = o.ctx; ctx.clearRect(0, 0, o.w, o.h); ctx.font = FONT; rects = [];
+    const d = dom();
+    if (!d) { _text(ctx, "No data to plot", o.w / 2, o.h / 2, C.axis, "center", "middle"); return; }
+    xs = (v) => pad.l + ((v - d.x0) / (d.x1 - d.x0 || 1)) * (o.w - pad.l - pad.r);
+    ys = (v) => pad.t + (1 - (v - d.y0) / (d.y1 - d.y0 || 1)) * (o.h - pad.t - pad.b);
+    const xf = cfg.xFmt || ((v) => F.num(v, 1)), yf = cfg.yFmt || ((v) => F.num(v, 1));
+    for (const v of _ticks(d.y0, d.y1, Math.max(3, Math.floor(o.h / 54)))) {
+      const y = Math.round(ys(v)) + .5;
+      ctx.strokeStyle = C.grid; ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(o.w - pad.r, y); ctx.stroke();
+      _text(ctx, yf(v), pad.l - 8, y + 4, C.axis, "right");
+    }
+    const xt = _ticks(d.x0, d.x1, Math.max(3, Math.floor((o.w - pad.l - pad.r) / 90)));
+    for (const v of xt) { const x = xs(v); _text(ctx, xf(v), Math.min(o.w - pad.r - 2, Math.max(pad.l + 2, x)), o.h - 10, C.axis, "center"); }
+    /* quadrant guides + labels */
+    if (cfg.yRef !== undefined && cfg.yRef >= d.y0 && cfg.yRef <= d.y1) {
+      const y = Math.round(ys(cfg.yRef)) + .5;
+      ctx.setLineDash([4, 4]); ctx.strokeStyle = "rgba(255,255,255,.3)"; ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(o.w - pad.r, y); ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (cfg.xRef !== undefined && cfg.xRef >= d.x0 && cfg.xRef <= d.x1) {
+      const x = Math.round(xs(cfg.xRef)) + .5;
+      ctx.setLineDash([4, 4]); ctx.strokeStyle = "rgba(255,255,255,.3)"; ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, o.h - pad.b); ctx.stroke(); ctx.setLineDash([]);
+    }
+    const ql = cfg.quadLabels || [];
+    if (ql.length === 4) {
+      ctx.globalAlpha = .55;
+      _text(ctx, ql[0], pad.l + 8, pad.t + 14, C.ink2, "left");
+      _text(ctx, ql[1], o.w - pad.r - 8, pad.t + 14, C.ink2, "right");
+      _text(ctx, ql[2], pad.l + 8, o.h - pad.b - 8, C.ink2, "left");
+      _text(ctx, ql[3], o.w - pad.r - 8, o.h - pad.b - 8, C.ink2, "right");
+      ctx.globalAlpha = 1;
+    }
+    (cfg.points || []).forEach((p, i) => {
+      const x = xs(p.x), y = ys(p.y), col = p.color || C.crim;
+      ctx.beginPath(); ctx.arc(x, y, hover === i ? 7 : 5, 0, 6.3);
+      ctx.fillStyle = hover === i ? col : col + "cc"; ctx.fill();
+      ctx.strokeStyle = "#050508"; ctx.lineWidth = 1.4; ctx.stroke();
+      rects.push({ x, y, i });
+      if ((cfg.points || []).length <= 14) _text(ctx, p.label, x + 9, y + 4, C.ink2, "left");
+    });
+    if (cfg.xLabel) _text(ctx, cfg.xLabel, (pad.l + o.w - pad.r) / 2, o.h - 10, C.axis, "center");
+    if (cfg.yLabel) { ctx.save(); ctx.translate(12, (pad.t + o.h - pad.b) / 2); ctx.rotate(-Math.PI / 2); _text(ctx, cfg.yLabel, 0, 0, C.axis, "center"); ctx.restore(); }
+  }
+  const L = _loop(box, o, draw);
+  function move(e) {
+    const p = _evPos(box, e);
+    let best = -1, bd = 18 * 18;
+    for (const r of rects) { const dx = r.x - p.x, dy = r.y - p.y, dd = dx * dx + dy * dy; if (dd < bd) { bd = dd; best = r.i; } }
+    if (best < 0) { leave(); return; }
+    hover = best;
+    const it = (cfg.points || [])[best];
+    tip.replaceChildren(h("div", { class: "t" }, it.label),
+      h("div", { class: "r" }, h("span", { class: "n" }, cfg.xLabel || "x"), h("b", null, (cfg.xFmt || ((v) => F.num(v, 1)))(it.x))),
+      h("div", { class: "r" }, h("span", { class: "n" }, cfg.yLabel || "y"), h("b", null, (cfg.yFmt || ((v) => F.num(v, 1)))(it.y))),
+      it.sub ? h("div", { class: "t" }, it.sub) : null);
+    _placeTip(box, tip, rects[best].x, rects[best].y);
+    box.style.cursor = cfg.onClick ? "pointer" : "";
+    L.sched();
+  }
+  function leave() { hover = -1; tip.style.display = "none"; box.style.cursor = ""; L.sched(); }
+  box.addEventListener("pointermove", move); box.addEventListener("pointerleave", leave);
+  box.addEventListener("pointerdown", (e) => { move(e); if (hover >= 0 && cfg.onClick) cfg.onClick((cfg.points || [])[hover]); });
+  draw();
+  return { update(n) { cfg = n; hover = -1; draw(); }, destroy: L.destroy };
 };
 
 /* ---------------------------------------------------------------- svg bits */

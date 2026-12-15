@@ -1,9 +1,13 @@
 App.page({
   id: "settings", path: "settings", title: "Settings", group: "Monitor", icon: "gear", nav: true,
   mount(ctx) {
-    const el = ctx.el, notes = h("div", { class: "stack" }), prov = h("div"), conn = h("div"), cfgB = h("div"), cfgM = h("div"), pref = h("div");
+    const el = ctx.el, notes = h("div", { class: "stack" }), prov = h("div"), conn = h("div"), cfgB = h("div"), cfgM = h("div"), pref = h("div"), kbd = h("div");
+    kbd.replaceChildren(h("div", { class: "list", style: { margin: 0 } },
+      [["⌘K / Ctrl+K", "Command palette — navigate, act, jump to recent pages"], ["/", "Focus the page search box"], ["Esc", "Close drawer, modal or palette"], ["?", "Show this shortcut list"]].map(([k, d]) =>
+        h("div", { class: "item" }, h("kbd", { class: "kbd", style: { minWidth: "96px" } }, k), h("span", { class: "muted small" }, d)))));
     el.append(U.pageHead("Settings", "Read-only configuration plus display preferences for this browser. Secret values are never sent to the browser."), notes,
-      h("div", { class: "grid cols-2" }, U.panel("Display", { icon: "gear", body: pref }), U.panel("Connection", { icon: "pulse", body: conn })),
+      U.panel("Keyboard shortcuts", { icon: "info", body: kbd, flush: true }),
+      h("div", { class: "grid cols-2 mt" }, U.panel("Display", { icon: "gear", body: pref }), U.panel("Connection", { icon: "pulse", body: conn })),
       h("div", { class: "grid cols-2 mt" }, U.panel("API providers", { icon: "key", sub: "presence only", body: prov }), U.panel("Benchmark config", { icon: "cpu", sub: "config/benchmark.yaml", body: cfgB })),
       h("div", { class: "mt" }, U.panel("Market config", { icon: "bars", sub: "config/market.yaml", body: cfgM })));
     const P = LS.get("prefs", {});

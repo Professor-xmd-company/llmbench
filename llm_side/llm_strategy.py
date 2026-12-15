@@ -259,11 +259,21 @@ Respond with ONLY a single JSON object, no prose, exactly these keys:
         try:
             if action == "buy" and quantity > 0:
                 order = self.create_order(symbol, quantity, "buy")
+                # attribution ref: the decision row for (bot, iteration) —
+                # plumbed to the gateway and back on fills, never guessed
+                try:
+                    order.crimson_decision_iteration = int(self.iteration)
+                except Exception:  # noqa: BLE001 — optional metadata only
+                    pass
                 self.submit_order(order)
                 self._orders_today += 1
                 return "order_submitted"
             if action == "sell" and quantity > 0:
                 order = self.create_order(symbol, quantity, "sell")
+                try:
+                    order.crimson_decision_iteration = int(self.iteration)
+                except Exception:  # noqa: BLE001 — optional metadata only
+                    pass
                 self.submit_order(order)
                 self._orders_today += 1
                 return "order_submitted"

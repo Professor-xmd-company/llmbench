@@ -29,7 +29,7 @@ def fill(acc, side, q, px, o=None):
     a = S["accounts"][acc]; sign = 1 if side == "buy" else -1
     a["cash_cents"] -= sign * q * px + q
     a["positions"]["ABM"] = a["positions"].get("ABM", 0) + sign * q
-    S["fills"].append(dict(fill_id=S["fid"], time_ns=S["t"], account=acc, order_id=(o or {}).get("order_id", 0), side=side, quantity=q, price_cents=px, price_usd=px / 100, fee_cents=q)); S["fid"] += 1
+    S["fills"].append(dict(fill_id=S["fid"], time_ns=S["t"], account=acc, order_id=(o or {}).get("order_id", 0), side=side, quantity=q, price_cents=px, price_usd=px / 100, fee_cents=q, decision_iteration=(o or {}).get("decision_iteration"))); S["fid"] += 1
     if o: o["filled"] = o["quantity"]; o["status"] = "filled"; S["orders"].pop(o["order_id"], None)
 
 def book():
@@ -72,7 +72,7 @@ class H(BaseHTTPRequestHandler):
             if not a: return self.send(dict(ok=False, error="unknown account"))
             if side == "sell" and not a["short_enabled"] and a["positions"].get("ABM", 0) < q: return self.send(dict(ok=False, error="short selling disabled"))
             px = int(round(float(b["limit_price"]) * 100)) if b.get("limit_price") else None
-            o = dict(order_id=S["oid"], account=b["account"], side=side, type=b.get("order_type", "market"), quantity=q, filled=0, limit_price_cents=px, est_reserve_cents=0, status="open", time_ns=S["t"]); S["oid"] += 1
+            o = dict(order_id=S["oid"], account=b["account"], side=side, type=b.get("order_type", "market"), quantity=q, filled=0, limit_price_cents=px, est_reserve_cents=0, status="open", time_ns=S["t"], decision_iteration=b.get("decision_iteration")); S["oid"] += 1
             if b.get("order_type") == "market" or (px and ((side == "buy" and px >= S["mid"] + 5) or (side == "sell" and px <= S["mid"] - 5))): fill(b["account"], side, q, S["mid"] + (5 if side == "buy" else -5), o)
             else: S["orders"][o["order_id"]] = o
             return self.send(dict(ok=True, order_id=o["order_id"]))
