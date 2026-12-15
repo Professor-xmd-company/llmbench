@@ -84,7 +84,11 @@ U.table = function (o) {
     if (!rows.length) { wrap.replaceChildren(o.empty || U.empty("inbox", "Nothing here yet")); return; }
     const head = h("tr", null, cols.map((c) => h("th", { class: (c.num ? "num " : "") + (c.sortable !== false && o.sortable !== false && (c.sort || c.k) ? "sortable " : "") + (c.cls || ""), onclick: c.sortable === false || o.sortable === false ? null : () => { if (state.key === c.k) state.dir *= -1; else { state.key = c.k; state.dir = c.num ? -1 : 1; } paint(); }, "aria-sort": state.key === c.k ? (state.dir > 0 ? "ascending" : "descending") : null }, c.label, state.key === c.k ? h("span", { class: "arr" }, state.dir > 0 ? "▲" : "▼") : null)));
     const body = rows.map((r) => {
-      const tr = h("tr", { class: (o.onRow ? "click " : "") + (o.rowCls ? o.rowCls(r) || "" : ""), tabindex: o.onRow ? "0" : null, onclick: o.onRow ? () => o.onRow(r) : null, onkeydown: o.onRow ? (e) => { if (e.key === "Enter") o.onRow(r); } : null });
+      /* o.rowAttrs(r): optional extra attributes for the row element
+         (used by the spider target registry, e.g. dataset anchors) */
+      const tr = h("tr", Object.assign(
+        { class: (o.onRow ? "click " : "") + (o.rowCls ? o.rowCls(r) || "" : ""), tabindex: o.onRow ? "0" : null, onclick: o.onRow ? () => o.onRow(r) : null, onkeydown: o.onRow ? (e) => { if (e.key === "Enter") o.onRow(r); } : null },
+        (typeof o.rowAttrs === "function" ? o.rowAttrs(r) : null) || {}));
       for (const c of cols) {
         const v = c.render ? c.render(r) : r[c.k];
         tr.appendChild(h("td", { class: (c.num ? "num " : "") + (c.cls || ""), "data-label": c.label }, v === undefined || v === null || v === "" ? "—" : v));

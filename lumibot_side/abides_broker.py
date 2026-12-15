@@ -24,6 +24,13 @@ from gateway_client import GatewayClient
 
 import logging
 
+try:  # instrumentation must never break the broker (spec §17)
+    from llm_side.agent_events import journal
+except Exception:  # noqa: BLE001
+    journal = None
+    logging.getLogger("llmbench.abides_broker").warning(
+        "agent_events journal unavailable; fill/order spider events disabled")
+
 logger = logging.getLogger("llmbench.abides_broker")
 
 
@@ -65,9 +72,18 @@ class AbidesBroker(Broker):
         ot_val = str(ot_val).lower()
         # optional LLM-decision attribution set by llm_strategy before submit
         d_iter = getattr(order, "crimson_decision_iteration", None)
+        agent = getattr(order, "crimson_agent", None)
         if "limit" in ot_val:
             if order.limit_price is None:
                 raise ValueError("Limit order requires limit_price")
+            if journal is not None and agent:
+                journal.record(
+                    agent_id=agent, event_type="order.submit.started",
+                    status="started", iteration=d_iter,
+                    target_key="orders.ticket",
+                    payload={"side": side, "quantity": int(round(qty)),
+                             "order_type": "limit",
+                             "limit_price": float(order.limit_price)})
             resp = self.client.submit_order(
                 account=self.account, side=side.upper(), quantity=int(round(qty)),
                 order_type="limit", limit_price=float(order.limit_price),
@@ -90,6 +106,14 @@ class AbidesBroker(Broker):
                 limit_price = (float(mid) / 100.0) * (1.0 + collar)
             else:
                 limit_price = (float(mid) / 100.0) * (1.0 - collar)
+            if journal is not None and agent:
+                journal.record(
+                    agent_id=agent, event_type="order.submit.started",
+                    status="started", iteration=d_iter,
+                    target_key="orders.ticket",
+                    payload={"side": side, "quantity": int(round(qty)),
+                             "order_type": "marketable_limit",
+                             "limit_price": round(limit_price, 4)})
             resp = self.client.submit_order(
                 account=self.account, side=side.upper(), quantity=int(round(qty)),
                 order_type="limit", limit_price=round(limit_price, 4),
@@ -99,6 +123,14 @@ class AbidesBroker(Broker):
             raise ValueError(f"Unsupported order type {order.order_type!r}")
 
         if not resp.get("ok"):
+            if journal is not None and agent:
+                journal.record(
+                    agent_id=agent, event_type="order.rejected",
+                    status="rejected", iteration=d_iter,
+                    target_key="orders.ticket",
+                    payload={"stage": "gateway",
+                             "error": str(resp.get("error"))[:160],
+                             "side": side, "quantity": int(round(qty))})
             order._submit_cleanly_refused = True
             raise ValueError(f"ABIDES gateway refused order: {resp.get('error')}")
 
@@ -108,6 +140,14 @@ class AbidesBroker(Broker):
         except Exception:
             pass
         self._process_new_order(order)
+        if journal is not None and agent:
+            journal.record(
+                agent_id=agent, event_type="order.accepted",
+                status="accepted", iteration=d_iter,
+                correlation_id=f"order:{order.identifier}",
+                target_key="orders.ticket",
+                payload={"order_id": order.identifier, "side": side,
+                         "quantity": int(round(qty))})
         return order
 
     def cancel_order(self, order: Order) -> None:
@@ -268,12 +308,29 @@ class AbidesBroker(Broker):
             self._cum_filled[identifier] = cum
             total = float(order.quantity)
             try:
-                if cum + 1e-9 >= total:
+                full = cum + 1e-9 >= total
+                if full:
                     self._process_filled_order(order, price, qty)
                     self._cum_filled.pop(identifier, None)
                 else:
                     self._process_partially_filled_order(order, price, qty)
                 applied += 1
+                # spider event contract (spec §12): partial ≠ full fill
+                agent = getattr(order, "crimson_agent", None)
+                if journal is not None and agent:
+                    journal.record(
+                        agent_id=agent,
+                        event_type=("order.filled" if full
+                                    else "order.partial_fill"),
+                        status="filled" if full else "partial",
+                        iteration=getattr(order,
+                                          "crimson_decision_iteration", None),
+                        correlation_id=f"order:{identifier}",
+                        target_key="orders.fills",
+                        payload={"order_id": identifier,
+                                 "side": str(order.side).lower(),
+                                 "price_usd": price, "quantity": qty,
+                                 "cumulative": cum, "total": total})
             except Exception:
                 logger.exception("failed applying fill for order %s", identifier)
         return applied

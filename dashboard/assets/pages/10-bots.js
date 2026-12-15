@@ -37,7 +37,7 @@ App.page({
         if (s === undefined) return h("span", { class: "tiny faint", title: (st.connected ? "Account not in engine state" : "Engine offline — status unknown") }, "unknown");
         return h("span", { class: "chip " + (s ? "ok" : ""), title: s ? "Account active in the engine" : "Account exists but is not active (paused/halted/not started)" }, s ? "Trading" : "Idle");
       };
-      baseHost.replaceChildren(U.table({ rows, sortKey: "rank", sortDir: 1, onRow: (r) => ctx.go("bots/" + encodeURIComponent(r.bot)), empty: U.empty("trophy", "No benchmarked bots", "Run the benchmark to record baseline bots."), cols: [
+      baseHost.replaceChildren(U.table({ rows, sortKey: "rank", sortDir: 1, onRow: (r) => ctx.go("bots/" + encodeURIComponent(r.bot)), empty: U.empty("trophy", "No benchmarked bots", "Run the benchmark to record baseline bots."), rowAttrs: (r) => ({ dataset: { "agent-anchor": "bots.agent-card:" + r.bot } }), cols: [
         { k: "rank", label: "#", render: (r) => h("span", { class: "rank r" + r.rank }, String(r.rank)) },
         { k: "bot", label: "Bot", render: (r) => h("b", null, r.bot) },
         { k: "type", label: "Type" },

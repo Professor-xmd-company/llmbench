@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional
 
 from lumibot.strategies import Strategy
 
+from llm_side.agent_events import journal
 from llm_side.decisions_db import DecisionLog
 from llm_side.provider import LLMError, LLMProvider
 from llm_side.risk import RiskEngine, RiskRules
@@ -214,12 +215,23 @@ Respond with ONLY a single JSON object, no prose, exactly these keys:
             raw = ""
             status = "invalid"
             err = None
+            # spider event contract (spec §12): one llm.request per real
+            # provider call — started before, completed/failed after
+            corr = f"{self.bot_name}:{self.iteration}:{attempt}"
+            journal.record(
+                agent_id=self.bot_name, event_type="llm.request.started",
+                status="started", iteration=self.iteration, attempt=attempt,
+                sim_time_ns=sim_ns, correlation_id=corr,
+                target_key=f"llm.streaming:{corr}",
+                payload={"provider": self.provider.name,
+                         "model": self.provider.model,
+                         "prompt_chars": len(prompt)})
             try:
                 raw = self.provider.complete(
                     prompt, timeout=float(self.llm_timeout_s))
                 decision = parse_strict_json(raw)
                 latency = (time.time() - t0) * 1000
-                self.db.log(
+                row_id = self.db.log(
                     sim_time_ns=sim_ns, bot=self.bot_name, iteration=self.iteration,
                     attempt=attempt, provider=self.provider.name,
                     model=self.provider.model, prompt_chars=len(prompt),
@@ -228,6 +240,14 @@ Respond with ONLY a single JSON object, no prose, exactly these keys:
                     confidence=decision["confidence"],
                     reasoning=decision["reasoning"], latency_ms=round(latency, 1),
                 )
+                journal.record(
+                    agent_id=self.bot_name,
+                    event_type="llm.request.completed", status="completed",
+                    iteration=self.iteration, attempt=attempt,
+                    sim_time_ns=sim_ns, correlation_id=corr,
+                    target_key=f"llm.tokens:{corr}",
+                    payload={"latency_ms": round(latency, 1),
+                             "decision_row": row_id})
                 self._last_llm_wall = time.time()
                 self._llm_calls_today += 1
                 decision["_attempt"] = attempt
@@ -235,18 +255,40 @@ Respond with ONLY a single JSON object, no prose, exactly these keys:
             except LLMError as e:
                 status = "error"
                 err = str(e)
+                journal.record(
+                    agent_id=self.bot_name, event_type="llm.request.failed",
+                    status="error", iteration=self.iteration, attempt=attempt,
+                    sim_time_ns=sim_ns, correlation_id=corr,
+                    target_key=f"llm.streaming:{corr}",
+                    payload={"error": str(e)[:160], "kind": "LLMError"})
             except ValueError as e:
                 status = "invalid"
                 err = str(e)
             latency = (time.time() - t0) * 1000
             last_err = err or "unknown"
-            self.db.log(
+            row_id = self.db.log(
                 sim_time_ns=sim_ns, bot=self.bot_name, iteration=self.iteration,
                 attempt=attempt, provider=self.provider.name,
                 model=self.provider.model, prompt_chars=len(prompt),
                 raw_response=(raw or "")[:8000], status=status,
                 error=last_err, latency_ms=round(latency, 1),
             )
+            if status == "invalid":
+                # the provider call itself completed; the decision was not
+                # conforming — request completion precedes decision.invalid
+                journal.record(
+                    agent_id=self.bot_name,
+                    event_type="llm.request.completed", status="completed",
+                    iteration=self.iteration, attempt=attempt,
+                    sim_time_ns=sim_ns, correlation_id=corr,
+                    target_key=f"llm.tokens:{corr}",
+                    payload={"latency_ms": round(latency, 1)})
+                journal.record(
+                    agent_id=self.bot_name, event_type="decision.invalid",
+                    status="invalid", iteration=self.iteration,
+                    attempt=attempt, sim_time_ns=sim_ns, correlation_id=corr,
+                    target_key=f"decisions.decision-row:{row_id}",
+                    payload={"error": str(err)[:160], "attempt": attempt})
             self._last_llm_wall = time.time()
             self._llm_calls_today += 1
             if attempt < self.max_retries:
@@ -263,6 +305,7 @@ Respond with ONLY a single JSON object, no prose, exactly these keys:
                 # plumbed to the gateway and back on fills, never guessed
                 try:
                     order.crimson_decision_iteration = int(self.iteration)
+                    order.crimson_agent = self.bot_name
                 except Exception:  # noqa: BLE001 — optional metadata only
                     pass
                 self.submit_order(order)
@@ -272,6 +315,7 @@ Respond with ONLY a single JSON object, no prose, exactly these keys:
                 order = self.create_order(symbol, quantity, "sell")
                 try:
                     order.crimson_decision_iteration = int(self.iteration)
+                    order.crimson_agent = self.bot_name
                 except Exception:  # noqa: BLE001 — optional metadata only
                     pass
                 self.submit_order(order)
@@ -334,6 +378,27 @@ Respond with ONLY a single JSON object, no prose, exactly these keys:
             realized_pnl_today=self._realized_pnl_today,
             halted=self._halted,
         )
+
+        # spider event contract (spec §12): risk.evaluated precedes any
+        # order.submit.* emission from the broker
+        if rd.rejected:
+            _risk_status = "rejected"
+        elif rd.action == "hold":
+            _risk_status = "hold"
+        elif (rd.action, rd.quantity) != (decision.get("action"),
+                                          decision.get("quantity")):
+            _risk_status = "adjusted"
+        else:
+            _risk_status = "approved"
+        journal.record(
+            agent_id=self.bot_name, event_type="risk.evaluated",
+            status=_risk_status, iteration=self.iteration,
+            attempt=decision.get("_attempt", 1), sim_time_ns=sim_ns,
+            target_key="risk-meter",
+            payload={"note": str(rd.note or "")[:160],
+                     "action": rd.action, "quantity": rd.quantity,
+                     "requested_action": decision.get("action"),
+                     "requested_quantity": decision.get("quantity")})
 
         if rd.rejected:
             status = "risk_rejected"

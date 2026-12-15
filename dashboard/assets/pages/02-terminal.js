@@ -9,6 +9,7 @@ App.page({
 
     const strip = h("div", { class: "tstrip" });
     const chartBox_ = chartBox("tall");
+    chartBox_.dataset.agentAnchor = "market.candles";   /* spider target (spec §8) */
     const offlineHost = h("div", { class: "stack", style: { marginBottom: "12px" } });
     /* TradingView-style inline OHLC legend + countdown to the next bar close */
     const legendRow = h("div", { class: "row tiny mono", id: "term-legend", style: { gap: "14px", margin: "0 0 6px", color: "var(--ink-2)" } });
@@ -32,6 +33,7 @@ App.page({
     const submit = h("button", { class: "btn btn-lg btn-block", type: "button", onclick: () => review() }, "Place order");
     const newAcct = h("button", { class: "btn btn-sm", type: "button", onclick: () => createAccount() }, icon("plus"), "New account");
     const form = U.panel("Order ticket", { icon: "zap", cls: "t-form", tools: newAcct, body: h("div", { class: "oform" }, U.field("Account", acctSel), sideSeg, typeSeg, h("div", { class: "two" }, U.field("Quantity (shares)", qty), limitField), pcts, sumBox, riskEcho, why, submit) });
+    form.dataset.agentAnchor = "orders.ticket";   /* spider target (spec §8) */
 
     /* ---- book, tape, depth */
     const bookHost = h("div", { class: "book" }), tapeHost = h("div"), depthBox = chartBox("short");

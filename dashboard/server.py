@@ -14,6 +14,9 @@ Serves the Crimson Trading Terminal frontend (index.html + /assets/*) and:
   /api/models          enable/disable a registry entry  (POST, real yaml edit)
   /api/sim             simulator status                 (GET)
   /api/sim             start/pause the auto-advance runner (POST, real /advance)
+  /api/agent-events    spider event journal (filters: after/limit/run/agent)
+  /api/agent-events/stream  SSE push of journal events (spec §13 transport)
+  /api/agents/state    per-agent latest event + engine heartbeat
   /api/kill-switch     halt/resume engine trading (+optional cancel_all) (POST)
   /api/settings        masked configuration (never secret values) (GET)
   /api/alerts          alerts computed from real data   (GET)
@@ -44,6 +47,8 @@ from zoneinfo import ZoneInfo
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
+
+from llm_side.agent_events import journal as _agent_journal  # noqa: E402
 DASH_DIR = os.path.dirname(os.path.abspath(__file__))
 ASSETS_DIR = os.path.join(DASH_DIR, "assets")
 RESULTS = os.path.join(ROOT, "data", "results")
@@ -887,6 +892,60 @@ class Handler(BaseHTTPRequestHandler):
             data = f.read()
         self._send(200, data, ctype)
 
+    def _sse_agent_events(self) -> None:
+        """Server-Sent Events push of the agent journal (spec §13).
+
+        Replays events after ?after=<event_id> (also honoured as the SSE
+        Last-Event-ID header on reconnect), then pushes new rows as they
+        are appended.  A comment heartbeat every 15s keeps the socket
+        alive; no data is ever fabricated — only journal rows are sent.
+        """
+        q = parse_qs(urlparse(self.path).query)
+
+        def _qi(key, default, lo, hi):
+            try:
+                return max(lo, min(hi, int((q.get(key) or [default])[0])))
+            except Exception:  # noqa: BLE001
+                return default
+
+        after = _qi("after", 0, 0, 10 ** 12)
+        last_event_header = self.headers.get("Last-Event-ID")
+        if last_event_header:
+            try:
+                after = max(after, int(last_event_header))
+            except Exception:  # noqa: BLE001
+                pass
+        poll_s = _qi("poll", 1000, 250, 5000) / 1000.0
+        run_id = (q.get("run") or [""])[0] or None
+        agent_id = (q.get("agent") or [""])[0] or None
+
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "keep-alive")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+
+        last_hb = time.time()
+        try:
+            while True:
+                events = _agent_journal.tail(after_id=after, run_id=run_id,
+                                             agent_id=agent_id, limit=500)
+                for e in events:
+                    after = max(after, int(e["event_id"]))
+                    payload = json.dumps(e, default=str)
+                    self.wfile.write(
+                        ("id: %d\nevent: agent-event\ndata: %s\n\n"
+                         % (int(e["event_id"]), payload)).encode())
+                now = time.time()
+                if now - last_hb >= 15.0:
+                    self.wfile.write(b": hb\n\n")
+                    last_hb = now
+                self.wfile.flush()
+                time.sleep(poll_s)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return  # client disconnected
+
     def do_POST(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
         try:
@@ -1059,6 +1118,34 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/run":
                 q = parse_qs(urlparse(self.path).query)
                 return self._json(_run_bundle((q.get("id") or [""])[0]))
+            if path == "/api/agent-events":
+                q = parse_qs(urlparse(self.path).query)
+                def _qi(k, d, lo, hi):
+                    try:
+                        return max(lo, min(hi, int((q.get(k) or [d])[0])))
+                    except Exception:  # noqa: BLE001
+                        return d
+                return self._json({
+                    "events": _agent_journal.tail(
+                        after_id=_qi("after", 0, 0, 10 ** 12),
+                        run_id=(q.get("run") or [""])[0] or None,
+                        agent_id=(q.get("agent") or [""])[0] or None,
+                        limit=_qi("limit", 500, 1, 5000)),
+                    "now": datetime.now(timezone.utc).isoformat()})
+            if path == "/api/agents/state":
+                q = parse_qs(urlparse(self.path).query)
+                out = _agent_journal.states(
+                    run_id=(q.get("run") or [""])[0] or None)
+                # engine = the ABIDES gateway process (spec §16: OFFLINE
+                # when the engine is not running); journal heartbeat is
+                # reported separately as events flowing
+                try:
+                    out["gateway_online"] = bool(_gateway().get("connected"))
+                except Exception:  # noqa: BLE001
+                    out["gateway_online"] = False
+                return self._json(out)
+            if path == "/api/agent-events/stream":
+                return self._sse_agent_events()
             if path.startswith("/api/export/"):
                 name = path.rsplit("/", 1)[-1]
                 table = {"equity": _csv_file("shared_equity"),

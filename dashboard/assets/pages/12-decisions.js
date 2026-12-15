@@ -150,7 +150,7 @@ App.page({
             U.statusChip(g.status), h("b", null, g.bot), h("span", { class: "cnt" }, "×" + g.rows.length),
             h("span", { class: "tiny faint" }, F.isoTime(g.rows[g.rows.length - 1].wall) + " → " + F.isoTime(g.lastT)),
             h("span", { class: "exp" }, icon("chevron")));
-          const kids = open ? g.rows.map((r) => h("div", { class: "item click", style: { paddingLeft: "34px" }, onclick: () => openRow(r) },
+          const kids = open ? g.rows.map((r) => h("div", { class: "item click", style: { paddingLeft: "34px" }, dataset: { "agent-anchor": "decisions.decision-row:" + r.id }, onclick: () => openRow(r) },
             h("span", { class: "tiny faint mono", style: { width: "64px", flex: "none" } }, "#" + r.id),
             h("span", { class: "tiny faint mono", style: { width: "64px", flex: "none" } }, F.isoTime(r.wall)),
             h("div", { style: { minWidth: 0, flex: 1 } }, h("span", { class: "muted" }, (r.action || "—") + (r.quantity ? " × " + r.quantity : ""), " · ", h("span", { class: "faint" }, (r.reasoning || r.error || "").slice(0, 120)))),
@@ -194,7 +194,7 @@ App.page({
       if (d.error) host.replaceChildren(U.note("bad", "Could not load decisions: " + d.error));
       else if (!rows.length) host.replaceChildren(U.empty("message", "No decisions match", (sm.total || 0) || (S.bot.length || S.status.length || S.action.length || S.provider.length) ? "Try clearing a facet." : "No LLM decisions have been logged yet — the benchmark is paused."));
       else if (S.grouped) host.replaceChildren(paintGrouped(rows), h("div", { class: "panel-f" }, "Repeats of the same bot+status collapse together — switch to Raw for the flat log."));
-      else host.replaceChildren(U.table({ rows, sortable: false, compact: true, onRow: (r) => openRow(r), empty: U.empty("message", "No decisions match", "Try clearing a filter."), cols: [
+      else host.replaceChildren(U.table({ rows, sortable: false, compact: true, onRow: (r) => openRow(r), empty: U.empty("message", "No decisions match", "Try clearing a filter."), rowAttrs: (r) => ({ dataset: { "agent-anchor": "decisions.decision-row:" + r.id } }), cols: [
         { k: "wall", label: "Time", render: (r) => F.isoDT(r.wall) }, { k: "bot", label: "Bot", render: (r) => h("b", null, r.bot) }, { k: "iteration", label: "Step", num: true },
         { k: "status", label: "Status", render: (r) => U.statusChip(r.status) }, { k: "action", label: "Action", render: (r) => (r.action || "—") + (r.quantity ? " × " + r.quantity : "") },
         { k: "confidence", label: "Conf.", num: true, render: (r) => r.confidence == null ? "—" : (+r.confidence).toFixed(2) },

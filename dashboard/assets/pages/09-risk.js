@@ -66,7 +66,7 @@ App.page({
           h("div", { class: "bar " + cls, style: { width: "100%" } }, h("i", { style: { width: Math.min(100, pctv).toFixed(1) + "%" } })),
           h("div", { class: "tiny faint" }, stLive ? "computed from live open orders, fills and positions" : "engine offline — showing last known state (zeros mean nothing yet)"));
       };
-      const meters = rr ? h("div", { class: "list", style: { margin: "0 -16px" } },
+        const meters = rr ? h("div", { class: "list", style: { margin: "0 -16px" }, dataset: { "agent-anchor": "risk-meter" } },
         meter("Orders placed today", todayIds.size, rr.max_orders_per_day, (v) => F.int(v), "counted from visible open orders + fills since the session opened"),
         meter("Largest open order value", maxOrderNotional, rr.max_order_notional_usd, (v) => F.usd(v, 0), "no open orders"),
         meter("Largest position size", maxPosQty, rr.max_position_quantity, (v) => F.int(v), "no open positions"),

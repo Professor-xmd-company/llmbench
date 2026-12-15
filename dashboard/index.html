@@ -12,6 +12,7 @@
 </head>
 <body>
 <canvas id="bg" aria-hidden="true"></canvas>
+<canvas id="spider-overlay" aria-hidden="true"></canvas>
 <div class="shell">
   <aside class="nav" aria-label="Main navigation">
     <div class="brand">
@@ -46,6 +47,14 @@
   </div>
 </div>
 <nav class="bottom" aria-label="Primary"><div class="bottom-in" id="bottom-in"></div></nav>
+<div id="spider-controls" class="sp-ctl hide" role="group" aria-label="Spider visualization controls">
+  <span class="sp-ctl-chip" id="sp-status" title="Spider agents mirror real backend events only">
+    <span class="sp-dot" id="sp-dot" aria-hidden="true"></span>
+    <span id="sp-count">no agents</span>
+  </span>
+  <button class="btn btn-sm" id="sp-pause" type="button" aria-pressed="false" title="Pause spider visualization — agents keep running">Pause</button>
+  <button class="btn btn-sm" id="sp-follow" type="button" aria-pressed="false" title="Follow every event target in sequence (default off)">Follow</button>
+</div>
 <div id="ov-root"></div>
 <div id="toasts" aria-live="polite"></div>
 
@@ -54,6 +63,9 @@
 <script src="/assets/js/charts.js"></script>
 <script src="/assets/js/ui.js"></script>
 <script src="/assets/js/bg.js"></script>
+<script src="/assets/js/spider-rig.js"></script>
+<script src="/assets/js/agents.js"></script>
+<script src="/assets/js/spider-layer.js"></script>
 <script src="/assets/pages/01-overview.js"></script>
 <script src="/assets/pages/02-terminal.js"></script>
 <script src="/assets/pages/03-markets.js"></script>

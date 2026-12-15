@@ -18,7 +18,14 @@ function h(tag, attrs, ...kids) {
       if (k === "class") el.className = v;
       else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
       else if (k === "html") el.innerHTML = v;
-      else if (k === "dataset") Object.assign(el.dataset, v);
+      else if (k === "dataset") {
+        /* setAttribute path: dataset property assignment rejects hyphenated
+           keys (e.g. "agent-anchor"), attribute names accept them */
+        for (const [dk, dv] of Object.entries(v)) {
+          if (dv === null || dv === undefined) continue;
+          el.setAttribute("data-" + dk.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase()), String(dv));
+        }
+      }
       else if (k.slice(0, 2) === "on" && typeof v === "function") el.addEventListener(k.slice(2), v);
       else if (k === "value" || k === "checked" || k === "disabled" || k === "selected") el[k] = v;
       else if (v === true) el.setAttribute(k, "");

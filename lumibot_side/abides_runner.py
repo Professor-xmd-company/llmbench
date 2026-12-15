@@ -25,6 +25,13 @@ from abides_broker import AbidesBroker
 from abides_datasource import AbidesDataSource
 from gateway_client import GatewayClient
 
+try:  # instrumentation must never break a run (spec §17)
+    from llm_side.agent_events import journal
+except Exception:  # noqa: BLE001
+    journal = None
+    logging.getLogger("llmbench.runner").warning(
+        "agent_events journal unavailable; spider lifecycle events disabled")
+
 logger = logging.getLogger("llmbench.runner")
 
 
@@ -121,6 +128,15 @@ class AbidesRunner:
                     logger.exception("strategy.initialize failed (continuing)")
             except Exception:
                 logger.exception("strategy.initialize failed (continuing)")
+            # lifecycle event (spec §11): only LLM agents carry bot_name —
+            # baselines emit nothing into the journal
+            bname = getattr(s, "bot_name", None)
+            if journal is not None and bname:
+                journal.record(
+                    agent_id=bname, event_type="agent.started",
+                    status="started",
+                    target_key=f"bots.agent-card:{bname}",
+                    payload={"symbol": getattr(s, "symbol", None)})
 
     def record_equity(self) -> dict:
         """Per-bot equity = cash + position * mid (for fairness/leaderboard)."""
@@ -143,6 +159,16 @@ class AbidesRunner:
                 }
             except Exception:
                 logger.exception("equity record failed")
+            # spider event contract (spec §12): real portfolio sync only
+            bname = getattr(s, "bot_name", None)
+            snap_out = out.get(getattr(s, "_name", None)) or out.get(bname)
+            if journal is not None and bname and snap_out:
+                journal.record(
+                    agent_id=bname, event_type="portfolio.synced",
+                    status="synced",
+                    iteration=getattr(s, "iteration", None),
+                    target_key=f"portfolio.equity:{bname}",
+                    payload=snap_out)
         return out
 
     # ------------------------------------------------------------------
@@ -172,11 +198,40 @@ class AbidesRunner:
                 continue
 
             # ---- decision point: kernel paused at exactly `now` -----------
+            # spider event contract (spec §12): iteration.started +
+            # market.snapshot.assigned precede any llm.request.* emitted
+            # inside the strategy; iteration.completed follows the
+            # portfolio sync done by on_iteration → record_equity
+            pending_iters: dict = {}
+            failed_iters: set = set()
             for s in self.strategies:
+                bname = getattr(s, "bot_name", None)
+                if journal is not None and bname:
+                    nxt = int(getattr(s, "iteration", 0)) + 1
+                    pending_iters[bname] = nxt
+                    snap = self.last_state or {}
+                    journal.record(
+                        agent_id=bname, event_type="iteration.started",
+                        status="started", iteration=nxt,
+                        target_key=f"bots.agent-card:{bname}",
+                        payload={"runner_iteration": self.iterations + 1,
+                                 "interval_s": self.interval_s})
+                    journal.record(
+                        agent_id=bname,
+                        event_type="market.snapshot.assigned",
+                        status="assigned", iteration=nxt,
+                        target_key="market.candles",
+                        payload={"symbol": getattr(s, "symbol", None),
+                                 "bars": len(snap.get("bars") or []),
+                                 "session_open": bool(
+                                     (snap.get("session") or {}
+                                      ).get("is_open"))})
                 try:
                     s.on_trading_iteration()
                 except Exception:
                     logger.exception("on_trading_iteration raised; continuing")
+                    if bname:
+                        failed_iters.add(bname)
             self.iterations += 1
             summary["iterations"] = self.iterations
 
@@ -185,6 +240,18 @@ class AbidesRunner:
                     self.on_iteration(self.iterations, self.last_state or {})
                 except Exception:
                     logger.exception("on_iteration callback failed")
+
+            # portfolio sync (record_equity) has run inside on_iteration —
+            # close the iteration now (spec §12 ordering)
+            if journal is not None:
+                for bname, nxt in pending_iters.items():
+                    journal.record(
+                        agent_id=bname, event_type="iteration.completed",
+                        status=("error" if bname in failed_iters
+                                else "completed"),
+                        iteration=nxt,
+                        target_key=f"bots.agent-card:{bname}",
+                        payload={"runner_iteration": self.iterations})
 
             if self.stop_when is not None:
                 try:
@@ -223,4 +290,17 @@ class AbidesRunner:
         except Exception:
             logger.exception("final sync failed")
         summary["final_state"] = self.last_state
+
+        # lifecycle event (spec §11): every started agent is stopped once
+        if journal is not None:
+            for s in self.strategies:
+                bname = getattr(s, "bot_name", None)
+                if bname:
+                    journal.record(
+                        agent_id=bname, event_type="agent.stopped",
+                        status="stopped",
+                        target_key=f"bots.agent-card:{bname}",
+                        payload={"stopped_reason":
+                                 summary.get("stopped_reason"),
+                                 "iterations": summary.get("iterations")})
         return summary

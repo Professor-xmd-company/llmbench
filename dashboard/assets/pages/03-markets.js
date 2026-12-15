@@ -3,6 +3,7 @@ App.page({
   mount(ctx) {
     const el = ctx.el;
     const top = h("div", { class: "stack" }), card = h("div"), pxBox = chartBox("tall"), heat = h("div"), sess = h("div"), cfgHost = h("div");
+    pxBox.dataset.agentAnchor = "market.candles";   /* spider target (spec §8) */
     /* scope chip (read-only: this product has exactly one world) + star pin */
     const scopeChip = h("span", { class: "chip crim", title: "The dashboard talks to one engine, one instrument, one simulated clock" }, "Scope · ABIDES ABM · simulated");
     const starBtn = h("button", { class: "btn btn-sm", type: "button", id: "mk-star", onclick: () => {
