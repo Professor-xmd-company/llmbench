@@ -685,6 +685,22 @@ class Handler(BaseHTTPRequestHandler):
                 if not gw.get("connected"):
                     gw["prices"] = _csv_file("shared_prices") or []
                 return self._json(gw)
+            if path == "/api/state":
+                # additive passthrough: tape, bars, open orders, accounts
+                q = parse_qs(urlparse(self.path).query)
+                def _qi(k, d, lo, hi):
+                    try:
+                        return max(lo, min(hi, int((q.get(k) or [d])[0])))
+                    except Exception:  # noqa: BLE001
+                        return d
+                gs = _http_json(
+                    f"{GATEWAY_URL}/state?tape_limit={_qi('tape_limit', 120, 1, 1000)}"
+                    f"&bar_interval={_qi('bar_interval', 60, 1, 3600)}"
+                    f"&bar_length={_qi('bar_length', 300, 1, 1000)}")
+                if not gs or not gs.get("ready", True):
+                    return self._json({"ready": False, "connected": False})
+                gs["connected"] = True
+                return self._json(gs)
             if path == "/api/health":
                 return self._json(_health())
             if path == "/api/decisions":

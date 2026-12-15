@@ -1,168 +1,41 @@
-/* 07 — Orders & Fills */
-App.page("07-orders", {
-  title: "Orders & Fills",
-  kicker: "engine truth",
-  async render(view) {
-    view.innerHTML = `
-      <div class="page-head">
-        <div>
-          <div class="ph-title">Orders &amp; Fills</div>
-          <div class="ph-desc">Every order the gateway knows about and every fill it executed.
-            Status changes come from the engine itself — cancelled, rejected and expired
-            orders stay visible.</div>
-        </div>
-        <div class="ph-actions">
-          <button class="btn btn-danger" id="of-cancel-all">Cancel all open</button>
-        </div>
-      </div>
-
-      <div class="grid-4 mb16" id="of-stats"></div>
-
-      <div class="panel mb16">
-        <div class="panel-head"><span class="panel-title">Open orders</span>
-          <div class="panel-actions row">
-            <select id="of-f-side" style="width:110px">
-              <option value="">both sides</option><option value="buy">buy</option>
-              <option value="sell">sell</option></select>
-          </div>
-        </div>
-        <div class="panel-body flush"><div class="table-wrap">
-          <table class="tbl" id="of-open"><thead><tr>
-            <th>ID</th><th>Account</th><th>Side</th><th class="num">Qty</th>
-            <th>Type</th><th class="num">Limit</th><th>Status</th><th></th>
-          </tr></thead><tbody>${App.emptyTable(8, "Loading…")}</tbody></table>
-        </div></div>
-      </div>
-
-      <div class="grid-2 mb16">
-        <div class="panel">
-          <div class="panel-head"><span class="panel-title">Order history</span>
-            <span class="panel-sub">all statuses</span></div>
-          <div class="panel-body flush"><div class="table-wrap" style="max-height:340px">
-            <table class="tbl" id="of-hist"><thead><tr>
-              <th>ID</th><th>Side</th><th class="num">Qty</th><th>Type</th>
-              <th>Status</th><th>Updated</th>
-            </tr></thead><tbody>${App.emptyTable(6, "Loading…")}</tbody></table>
-          </div></div>
-        </div>
-        <div class="panel">
-          <div class="panel-head"><span class="panel-title">Fills</span>
-            <div class="panel-actions row">
-              <select id="of-f-acct" style="width:150px"><option value="">all accounts</option></select>
-            </div>
-          </div>
-          <div class="panel-body flush"><div class="table-wrap" style="max-height:340px">
-            <table class="tbl" id="of-fills"><thead><tr>
-              <th>Time</th><th>Account</th><th>Side</th><th class="num">Qty</th>
-              <th class="num">Price</th><th class="num">Value</th>
-            </tr></thead><tbody>${App.emptyTable(6, "Loading…")}</tbody></table>
-          </div></div>
-        </div>
-      </div>`;
-
-    const F = App.fmt;
-    const OPEN_ST = ["open", "accepted", "partially_filled", "cancel_requested"];
-
-    view.querySelector("#of-cancel-all").addEventListener("click", () => {
-      App.confirmDialog({
-        title: "Cancel ALL open orders?",
-        bodyHTML: `<div class="note danger"><span>⚠</span><span>Real engine call
-          <span class="mono">POST /api/cancel_all</span> — every pending simulated order,
-          all accounts, will be cancelled.</span></div>`,
-        confirmLabel: "Cancel everything",
-        async onConfirm(veil, close) {
-          const r = await App.api("/api/cancel_all", { method: "POST", body: {} });
-          App.toast("Cancel all",
-            `${r.cancelled || 0} order(s) cancelled`,
-            (r.errors || []).length ? "warn" : "ok");
-          close(); refresh();
-        },
-      });
-    });
-
-    async function refresh() {
-      let st;
-      try { st = await App.api("/api/market"); }
-      catch (e) {
-        view.querySelector("#of-open tbody").innerHTML =
-          App.emptyTable(8, "Engine offline: " + e.message);
-        return;
-      }
-      const orders = st.orders || [];
-      const open = orders.filter(o => OPEN_ST.includes(String(o.status).toLowerCase()));
-      const fillsAll = st.fills || [];
-
-      // stats
-      const filled = orders.filter(o => /fill/.test(String(o.status))).length;
-      const cancelled = orders.filter(o => /cancel/.test(String(o.status))).length;
-      const rejected = orders.filter(o => /reject|expire/.test(String(o.status))).length;
-      view.querySelector("#of-stats").innerHTML = [
-        ["Open", String(open.length), "working orders"],
-        ["Filled", String(filled), "completed"],
-        ["Cancelled", String(cancelled), "withdrawn"],
-        ["Rejected / expired", String(rejected), "engine rejections"],
-      ].map(([l, v, sub]) => `<div class="stat">
-        <div class="stat-label">${l}</div>
-        <div class="stat-value">${v}</div>
-        <div class="stat-sub">${sub}</div></div>`).join("");
-
-      // open
-      const fside = view.querySelector("#of-f-side").value;
-      const openF = open.filter(o => !fside || o.side === fside);
-      view.querySelector("#of-open tbody").innerHTML = openF.length ? openF.map(o => `
-        <tr><td class="num">${o.order_id}</td>
-        <td class="mono small">${o.account || "—"}</td>
-        <td class="${o.side === "buy" ? "pos" : "neg"}"><b>${o.side}</b></td>
-        <td class="num">${F.int(o.quantity)}</td><td>${o.order_type}</td>
-        <td class="num">${o.limit_price ? F.px(o.limit_price / 100) : "mkt"}</td>
-        <td><span class="badge badge-warn">${o.status}</span></td>
-        <td class="right"><button class="btn btn-sm btn-danger" data-c="${o.order_id}" data-a="${o.account || ""}">✕ cancel</button></td></tr>`).join("")
-        : App.emptyTable(8, "No open orders.");
-      view.querySelectorAll("#of-open [data-c]").forEach(b =>
-        b.addEventListener("click", async () => {
-          try {
-            const r = await App.api("/api/cancel", { method: "POST",
-              body: { account: b.dataset.a, order_id: +b.dataset.c } });
-            if (r.error) App.toast("Cancel failed", r.error, "err");
-            else App.toast("Cancelled", "order " + b.dataset.c, "ok");
-            refresh();
-          } catch (e) { App.toast("Cancel failed", e.message, "err"); }
-        }));
-
-      // history
-      view.querySelector("#of-hist tbody").innerHTML = orders.length ?
-        orders.slice().reverse().map(o => `
-        <tr><td class="num">${o.order_id}</td>
-        <td class="${o.side === "buy" ? "pos" : "neg"}">${o.side}</td>
-        <td class="num">${F.int(o.quantity)}</td><td>${o.order_type}</td>
-        <td><span class="badge ${/fill/.test(o.status) ? "badge-ok" :
-            /cancel/.test(o.status) ? "badge-neutral" :
-            /reject|expire/.test(o.status) ? "badge-err" : "badge-warn"}">${o.status}</span></td>
-        <td class="num faint">${o.update_ts ? F.time(o.update_ts) : "—"}</td></tr>`).join("")
-        : App.emptyTable(6, "No orders this session.");
-
-      // fills
-      const acctSel = view.querySelector("#of-f-acct");
-      const accounts = [...new Set(fillsAll.map(f => f.account).filter(Boolean))];
-      const keep = acctSel.value;
-      acctSel.innerHTML = `<option value="">all accounts</option>` +
-        accounts.map(a => `<option>${a}</option>`).join("");
-      if (accounts.includes(keep)) acctSel.value = keep;
-      const ff = fillsAll.filter(f => !acctSel.value || f.account === acctSel.value);
-      view.querySelector("#of-fills tbody").innerHTML = ff.length ?
-        ff.slice().reverse().slice(0, 60).map(x => `
-        <tr><td class="num faint">${F.time(x.time_ns)}</td>
-        <td class="mono small">${x.account || "—"}</td>
-        <td class="${x.side === "buy" ? "pos" : "neg"}"><b>${x.side}</b></td>
-        <td class="num">${F.int(x.quantity)}</td>
-        <td class="num">${F.px((x.price_cents || 0) / 100)}</td>
-        <td class="num">${F.money(x.quantity * (x.price_cents || 0) / 100)}</td></tr>`).join("")
-        : App.emptyTable(6, "No fills this session.");
+App.page({
+  id: "orders", path: "orders", title: "Orders & Fills", group: "Account", icon: "list", nav: true,
+  mount(ctx) {
+    const el = ctx.el, notes = h("div", { class: "stack" }), kp = h("div", { class: "grid cols-4" }), host = h("div");
+    const S = { tab: "open", acct: "all", side: "all" };
+    const tabs = U.tabs([{ v: "open", l: "Open orders", n: 0 }, { v: "fills", l: "Fills", n: 0 }], "open", (v) => { S.tab = v; paint(); });
+    const acct = h("select", { class: "select", "aria-label": "Account filter", onchange: (e) => { S.acct = e.target.value; paint(); } }, h("option", { value: "all" }, "All accounts"));
+    const side = h("select", { class: "select", "aria-label": "Side filter", onchange: (e) => { S.side = e.target.value; paint(); } }, [["all", "Buy & sell"], ["buy", "Buy only"], ["sell", "Sell only"]].map(([v, l]) => h("option", { value: v }, l)));
+    const cancelAll = h("button", { class: "btn btn-sm btn-danger", type: "button", onclick: doCancelAll }, "Cancel all open");
+    el.append(U.pageHead("Orders & Fills", "Every order resting on the book and every execution reported by the engine.", [U.csvBtn("fills", "Export fills CSV")]), notes, kp,
+      h("div", { class: "mt" }, h("section", { class: "panel" }, h("div", { class: "panel-h", style: { paddingBottom: 0 } }, h("div", { style: { flex: 1, minWidth: 0 } }, tabs), h("div", { class: "tools" }, acct, side, cancelAll)), host)));
+    let R_ = null;
+    async function cancel(o) { const r = await api("/api/cancel", { method: "POST", body: { account: o.account, order_id: o.order_id } }); if (r.ok && r.data && r.data.ok !== false) { Toast.show("Cancel requested for #" + o.order_id, "ok"); Store.refresh("state"); } else Toast.show("Cancel failed: " + ((r.data && r.data.error) || r.error), "bad"); }
+    async function doCancelAll() {
+      const ok = await confirmDialog({ title: "Cancel all open orders?", danger: true, ok: "Cancel all", body: S.acct === "all" ? "Every open order on every account will be cancelled." : "Every open order on account " + S.acct + " will be cancelled." });
+      if (!ok) return;
+      const list = ((R_ && R_.state && R_.state.orders) || []).filter((o) => S.acct === "all" || o.account === S.acct);
+      let okN = 0;
+      for (const o of list) { const r = await api("/api/cancel", { method: "POST", body: { account: o.account, order_id: o.order_id } }); if (r.ok && r.data && r.data.ok !== false) okN++; }
+      Toast.show(`Cancelled ${okN} of ${list.length} orders`, okN === list.length ? "ok" : "warn"); Store.refresh("state");
     }
-
-    view.querySelector("#of-f-side").addEventListener("change", refresh);
-    view.querySelector("#of-f-acct").addEventListener("change", refresh);
-    refresh();
-    App.poll(refresh, 3000);
+    function paint() {
+      if (!R_) return;
+      const live = D.live(R_.market) && R_.state && R_.state.connected;
+      const orders = live ? (R_.state.orders || []) : [], fills = ((R_.fills || {}).fills) || [];
+      const names = Array.from(new Set([...orders.map((o) => o.account), ...fills.map((f) => f.account)])).sort();
+      if (acct._n !== names.join("|")) { acct.replaceChildren(h("option", { value: "all" }, "All accounts"), ...names.map((n) => h("option", { value: n }, n))); acct._n = names.join("|"); }
+      acct.value = names.includes(S.acct) ? S.acct : "all"; if (acct.value === "all") S.acct = "all";
+      const ok = (r) => (S.acct === "all" || r.account === S.acct) && (S.side === "all" || r.side === S.side);
+      const O = orders.filter(ok), Fl = fills.filter(ok);
+      tabs.setCounts({ open: O.length, fills: Fl.length });
+      cancelAll.disabled = !live || !O.length;
+      const vol = Fl.reduce((a, f) => a + f.quantity * f.price_cents / 100, 0), fees = Fl.reduce((a, f) => a + (f.fee_cents || 0) / 100, 0);
+      setKids(notes, live ? null : U.offline("Orders and fills are read from the engine, so none are available right now."));
+      setKids(kp, U.kpi({ label: "Open orders", value: live ? F.int(O.length) : "—", sub: "resting on the book" }), U.kpi({ label: "Fills", value: live ? F.int(Fl.length) : "—", sub: "latest 50 reported" }), U.kpi({ label: "Traded value", value: live ? F.usd(vol, 0) : "—", sub: "of listed fills" }), U.kpi({ label: "Fees paid", value: live ? F.usd(fees) : "—", sub: "per-share fee model" }));
+      if (S.tab === "open") host.replaceChildren(U.table({ rows: O, compact: true, empty: U.empty("list", "No open orders", live ? "Limit orders waiting to fill will appear here." : "Engine offline."), cols: [{ k: "order_id", label: "Order", render: (r) => "#" + r.order_id }, { k: "time_ns", label: "Placed", render: (r) => F.simDT(r.time_ns) }, { k: "account", label: "Account" }, { k: "side", label: "Side", render: (r) => U.sideChip(r.side) }, { k: "type", label: "Type" }, { k: "quantity", label: "Filled / Qty", num: true, render: (r) => `${F.int(r.filled)} / ${F.int(r.quantity)}` }, { k: "limit_price_cents", label: "Limit", num: true, render: (r) => F.cents(r.limit_price_cents) }, { k: "status", label: "Status", render: (r) => U.statusChip(r.status) }, { k: "x", label: "", sortable: false, render: (r) => h("button", { class: "btn btn-sm btn-danger", type: "button", onclick: () => cancel(r) }, "Cancel") }] }).el);
+      else host.replaceChildren(U.table({ rows: Fl, compact: true, sortKey: "time_ns", empty: U.empty("list", "No fills", live ? "Executions will be listed here." : "Engine offline."), cols: [{ k: "time_ns", label: "Time", render: (r) => F.simDT(r.time_ns) }, { k: "fill_id", label: "Fill", render: (r) => "#" + r.fill_id }, { k: "order_id", label: "Order", render: (r) => "#" + r.order_id }, { k: "account", label: "Account" }, { k: "side", label: "Side", render: (r) => U.sideChip(r.side) }, { k: "quantity", label: "Qty", num: true, render: (r) => F.int(r.quantity) }, { k: "price_cents", label: "Price", num: true, render: (r) => F.cents(r.price_cents) }, { k: "val", label: "Value", num: true, sort: (r) => r.quantity * r.price_cents, render: (r) => F.usd(r.quantity * r.price_cents / 100) }, { k: "fee_cents", label: "Fee", num: true, render: (r) => F.cents(r.fee_cents) }] }).el);
+    }
+    ctx.watch(["state", "market", "fills"], (R) => { R_ = R; paint(); });
   },
 });

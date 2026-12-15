@@ -1,167 +1,34 @@
-/* 08 — Analytics (honest N/A when the sample is insufficient) */
-App.page("08-analytics", {
-  title: "Analytics",
-  kicker: "recorded performance",
-  async render(view) {
-    view.innerHTML = `
-      <div class="page-head">
-        <div>
-          <div class="ph-title">Analytics</div>
-          <div class="ph-desc">Return, drawdown, hit-rate and activity computed from recorded
-            equity, fills and decisions. Metrics that lack a sufficient sample are shown as
-            <b>N/A</b> — never as an invented number.</div>
-        </div>
-        <div class="ph-actions">
-          <span class="badge badge-neutral">RECORDED DATA</span>
-          <label class="row small muted">min sample
-            <input type="number" id="an-min" value="20" min="5" style="width:80px" class="mono">
-          </label>
-        </div>
-      </div>
-
-      <div class="grid-4 mb16" id="an-stats"></div>
-
-      <div class="grid-2 mb16">
-        <div class="panel">
-          <div class="panel-head"><span class="panel-title">Per-agent metrics</span></div>
-          <div class="panel-body flush"><div class="table-wrap">
-            <table class="tbl" id="an-tbl"><thead><tr>
-              <th>Agent</th><th class="num">Return</th><th class="num">Max DD</th>
-              <th class="num">Hit rate</th><th class="num">Trades</th>
-              <th>Sample</th>
-            </tr></thead><tbody>${App.emptyTable(6, "Loading…")}</tbody></table>
-          </div></div>
-        </div>
-        <div class="panel">
-          <div class="panel-head"><span class="panel-title">Decision outcomes</span>
-            <span class="panel-sub">from decisions.db</span></div>
-          <div class="panel-body" id="an-dec">${App.skeletonRows(4)}</div>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head"><span class="panel-title">Monthly activity (decisions)</span></div>
-        <div class="panel-body" id="an-activity">${App.skeletonRows(4)}</div>
-      </div>`;
-
-    const F = App.fmt;
-
-    function maxDrawdown(pts) {
-      let peak = -Infinity, dd = 0;
-      pts.forEach(p => {
-        peak = Math.max(peak, p);
-        if (peak > 0) dd = Math.max(dd, (peak - p) / peak);
-      });
-      return dd * 100;
-    }
-
-    async function refresh() {
-      const minN = +view.querySelector("#an-min").value || 20;
-
-      let eq = null, lb = null;
-      try {
-        eq = await App.api("/api/equity");
-        lb = await App.api("/api/summary");
-      } catch (e) {
-        view.querySelector("#an-stats").innerHTML =
-          `<div class="stat" style="grid-column:1/-1"><div class="stat-label">Data</div>
-           <div class="stat-value neg">UNAVAILABLE</div>
-           <div class="stat-sub">${e.message}</div></div>`;
-        return;
-      }
-      const start = (lb.config && lb.config.starting_cash_usd) || 100000;
-
-      // per-bot curves
-      const byBot = {};
-      (eq.equity || []).forEach(r => (byBot[r.bot] = byBot[r.bot] || []).push(+r.equity));
-      const lbBy = {};
-      (lb.leaderboard || []).forEach(r => lbBy[r.bot] = r);
-
-      const rows = Object.entries(byBot).map(([bot, pts]) => {
-        const last = pts[pts.length - 1];
-        const ret = ((last - start) / start) * 100;
-        const dd = maxDrawdown(pts);
-        const fills = (lbBy[bot] || {}).fills || 0;
-        const enough = pts.length >= minN && fills >= minN;
-        return { bot, ret, dd, fills, n: pts.length, enough };
-      });
-
-      // headline stats
-      const withData = rows.filter(r => r.enough);
-      const best = rows.length ? rows.reduce((a, b) => b.ret > a.ret ? b : a) : null;
-      const worstDD = rows.length ? rows.reduce((a, b) => b.dd > a.dd ? b : a) : null;
-      const totalFills = rows.reduce((s, r) => s + r.fills, 0);
-      view.querySelector("#an-stats").innerHTML = [
-        ["Agents analyzed", String(rows.length), `sample ≥ ${minN}`],
-        ["Best return", best ? F.pct(best.ret) : "—", best ? best.bot : "no data"],
-        ["Deepest drawdown", worstDD ? F.num(worstDD.dd, 2) + "%" : "—",
-          worstDD ? worstDD.bot : "no data"],
-        ["Total fills", F.int(totalFills), "recorded benchmark"],
-      ].map(([l, v, sub]) => `<div class="stat">
-        <div class="stat-label">${l}</div>
-        <div class="stat-value" style="font-size:19px">${v}</div>
-        <div class="stat-sub">${sub}</div></div>`).join("");
-
-      view.querySelector("#an-tbl tbody").innerHTML = rows.length ? rows.map(r => `
-        <tr><td><b>${r.bot}</b></td>
-        <td class="num ${F.signClass(r.ret)}">${r.enough ? F.pct(r.ret) :
-          '<span class="faint">N/A</span>'}</td>
-        <td class="num warn-text">${r.enough ? F.num(r.dd, 2) + "%" :
-          '<span class="faint">N/A</span>'}</td>
-        <td class="num">${r.enough ? "n/a*" : '<span class="faint">N/A</span>'}</td>
-        <td class="num">${F.int(r.fills)}</td>
-        <td>${r.enough ? '<span class="badge badge-ok">SUFFICIENT</span>'
-                       : `<span class="badge badge-neutral">LOW N=${r.n}</span>`}</td></tr>`).join("")
-        : App.emptyTable(6, "No recorded equity data.");
-
-      // decision outcomes
-      try {
-        const d = await App.api("/api/decisions?limit=1");
-        const by = (d.summary && d.summary.by_status) || {};
-        const total = Object.values(by).reduce((a, b) => a + b, 0);
-        view.querySelector("#an-dec").innerHTML = total ? `
-          ${Object.entries(by).map(([k, v]) => `
-            <div class="row-between mb8">
-              <span class="row"><span class="dot ${
-                k === "ok" ? "dot-ok" : k === "hold" ? "dot-warn" : "dot-err"}"></span>
-                <b>${k}</b></span>
-              <span class="num">${F.int(v)} <span class="faint">(${(v / total * 100).toFixed(1)}%)</span></span>
-            </div>`).join("")}
-          <div class="note mt8"><span>ℹ</span><span>${F.int(total)} decisions on record.
-            Hit-rate per agent requires fill attribution the engine does not expose —
-            shown as N/A rather than guessed.</span></div>`
-          : `<div class="tbl-empty">No decisions recorded.</div>`;
-      } catch (e) {
-        view.querySelector("#an-dec").innerHTML =
-          `<div class="tbl-empty">Unavailable: ${e.message}</div>`;
-      }
-
-      // activity by month (from recent rows)
-      try {
-        const d = await App.api("/api/decisions?limit=100000");
-        const months = {};
-        (d.rows || []).forEach(r => {
-          if (!r.wall_ts) return;
-          const m = new Date(r.wall_ts * 1000).toISOString().slice(0, 7);
-          months[m] = (months[m] || 0) + 1;
-        });
-        const entries = Object.entries(months).sort().slice(-12);
-        const max = Math.max(...entries.map(([, v]) => v), 1);
-        view.querySelector("#an-activity").innerHTML = entries.length ?
-          entries.map(([m, v]) => `
-            <div class="row" style="gap:10px;margin-bottom:6px">
-              <span class="num small" style="width:70px">${m}</span>
-              <div class="grow" style="height:16px;background:#0C0C10;border-radius:3px;overflow:hidden">
-                <div style="height:100%;width:${(v / max * 100).toFixed(1)}%;background:rgba(200,16,46,.55)"></div>
-              </div>
-              <span class="num small faint" style="width:60px;text-align:right">${F.int(v)}</span>
-            </div>`).join("")
-          : `<div class="tbl-empty">No decision timestamps available.</div>`;
-      } catch { /* non-critical */ }
-    }
-
-    view.querySelector("#an-min").addEventListener("input", refresh);
-    refresh();
-    App.poll(refresh, 8000);
+App.page({
+  id: "analytics", path: "analytics", title: "Analytics", group: "Analysis", icon: "activity", nav: true,
+  mount(ctx) {
+    const el = ctx.el, notes = h("div", { class: "stack" }), kp = h("div", { class: "grid cols-4" });
+    const retBox = chartBox(), ddBox = chartBox(), histBox = chartBox(), cumBox = chartBox("tall"), cumLegend = h("div", { class: "legend" });
+    const mHost = h("div"), pnlHost = h("div");
+    el.append(U.pageHead("Analytics", "Return, drawdown and risk-adjusted metrics, computed from the recorded equity curves."), notes, kp,
+      h("div", { class: "grid cols-2 mt" }, U.panel("Total return by bot", { icon: "bars", body: retBox }), U.panel("Maximum drawdown by bot", { icon: "bars", body: ddBox })),
+      h("div", { class: "grid split-8-4 mt" }, U.panel("Cumulative return", { icon: "activity", body: [cumLegend, cumBox] }), U.panel("Step-return distribution", { icon: "bars", sub: "all bots", body: histBox })),
+      h("div", { class: "mt" }, U.panel("Metrics by bot", { icon: "list", body: mHost, flush: true })),
+      h("div", { class: "mt" }, U.panel("Trade statistics (FIFO, live fills)", { icon: "check", body: pnlHost, flush: true })),
+      h("p", { class: "tiny faint mt" }, "Sharpe and Sortino are per-step (not annualised) and show N/A below 8 equity steps. Win rate counts steps where equity rose. Trade statistics use closed round-trips from live fills."));
+    let cum = null, charts = {};
+    ctx.watch(["summary", "equity", "market", "fills"], (R) => {
+      const rows = D.botRows(R.summary, R.equity).filter((r) => r.m);
+      setKids(notes, D.recordedNote(R.summary));
+      const best = rows.slice().sort((a, b) => (b.m.ret ?? -1e9) - (a.m.ret ?? -1e9))[0], worstDD = rows.slice().sort((a, b) => (b.m.maxDD ?? 0) - (a.m.maxDD ?? 0))[0];
+      const shs = rows.filter((r) => r.m.sharpe !== null), bestSh = shs.sort((a, b) => b.m.sharpe - a.m.sharpe)[0];
+      setKids(kp, U.kpi({ label: "Best return", value: best ? F.pct(best.m.ret) : "—", cls: best ? F.cls(best.m.ret) : "", sub: best ? best.bot : "no data" }), U.kpi({ label: "Deepest drawdown", value: worstDD && worstDD.m.maxDD !== null ? worstDD.m.maxDD.toFixed(2) + "%" : "—", cls: "down", sub: worstDD ? worstDD.bot : "no data" }), U.kpi({ label: "Best Sharpe (step)", value: bestSh ? bestSh.m.sharpe.toFixed(2) : "N/A", sub: bestSh ? bestSh.bot : "needs ≥ 8 steps" }), U.kpi({ label: "Bots analysed", value: String(rows.length), sub: rows.length ? rows[0].m.n + " equity steps each" : "" }));
+      const mk = (box, key, cfg, empty) => { if (!cfg.items.length) { box.replaceChildren(U.empty("bars", empty)); charts[key] = null; } else if (!charts[key] || !box.querySelector("canvas")) charts[key] = Charts.bars(box, cfg); else charts[key].update(cfg); };
+      mk(retBox, "ret", { name: "Return", items: rows.map((r) => ({ label: r.bot, value: r.m.ret || 0 })), yFmt: (v, st) => v.toFixed(F.dp(st || 1)) + "%", tipFmt: (v) => F.pct(v, 2) }, "No equity data");
+      mk(ddBox, "dd", { name: "Max drawdown", items: rows.map((r) => ({ label: r.bot, value: r.m.maxDD || 0, color: C.warn })), yFmt: (v, st) => v.toFixed(F.dp(st || 1)) + "%", tipFmt: (v) => v.toFixed(3) + "%" }, "No equity data");
+      const all = []; rows.forEach((r) => all.push(...M.stepReturns(r.curve.map((p) => p.equity)).map((x) => x * 100)));
+      const hist = M.hist(all, 12);
+      mk(histBox, "hist", { name: "Steps", items: hist.map((b) => ({ label: b.x0.toFixed(2), value: b.n, color: (b.x0 + b.x1) / 2 >= 0 ? C.up : C.down, sub: `${b.x0.toFixed(3)}% to ${b.x1.toFixed(3)}%` })), yFmt: (v) => String(Math.round(v)), tipFmt: (v) => v + " steps" }, "Not enough steps");
+      const ccfg = { series: D.eqSeries(D.curves(R.equity), true), baseline: 0, yFmt: (v, st) => F.pct(v, F.dp(st || 1)), tipFmt: (v) => F.pct(v, 2), xFmt: (v) => "Step " + Math.round(v), xInt: true };
+      if (!ccfg.series.length) { cumBox.replaceChildren(U.empty("activity", "No equity data")); cum = null; } else if (!cum || !cumBox.querySelector("canvas")) { cum = Charts.lines(cumBox, ccfg); cum.legend(cumLegend); } else cum.update(ccfg);
+      const na = (v, f) => v === null || v === undefined ? h("span", { class: "faint" }, "N/A") : f(v);
+      mHost.replaceChildren(U.table({ rows, sortKey: "ret", onRow: (r) => ctx.go("bots/" + encodeURIComponent(r.bot)), empty: U.empty("list", "No metrics", "Needs recorded equity curves."), cols: [{ k: "bot", label: "Bot", render: (r) => h("b", null, r.bot) }, { k: "ret", label: "Return", num: true, sort: (r) => r.m.ret, render: (r) => h("span", { class: F.cls(r.m.ret) }, F.pct(r.m.ret)) }, { k: "dd", label: "Max DD", num: true, sort: (r) => r.m.maxDD, render: (r) => na(r.m.maxDD, (v) => v.toFixed(2) + "%") }, { k: "cdd", label: "Current DD", num: true, sort: (r) => r.m.curDD, render: (r) => na(r.m.curDD, (v) => v.toFixed(2) + "%") }, { k: "sh", label: "Sharpe", num: true, sort: (r) => r.m.sharpe, render: (r) => na(r.m.sharpe, (v) => v.toFixed(2)) }, { k: "so", label: "Sortino", num: true, sort: (r) => r.m.sortino, render: (r) => na(r.m.sortino, (v) => v.toFixed(2)) }, { k: "sw", label: "Up-step rate", num: true, sort: (r) => r.m.stepWin, render: (r) => na(r.m.stepWin, (v) => v.toFixed(0) + "%") }, { k: "n", label: "Steps", num: true, sort: (r) => r.m.n, render: (r) => String(r.m.n) }] }).el);
+      const f = M.fifo(((R.fills || {}).fills) || []), names = Object.keys(f);
+      pnlHost.replaceChildren(names.length ? U.table({ rows: names.map((n) => Object.assign({ name: n }, f[n])), compact: true, sortKey: "net", cols: [{ k: "name", label: "Account", render: (r) => h("b", null, r.name) }, { k: "trades", label: "Closed trades", num: true }, { k: "winRate", label: "Win rate", num: true, render: (r) => na(r.winRate, F.pctp) }, { k: "profitFactor", label: "Profit factor", num: true, sort: (r) => r.profitFactor === Infinity ? 1e9 : r.profitFactor, render: (r) => na(r.profitFactor, (v) => v === Infinity ? "∞" : v.toFixed(2)) }, { k: "expectancy", label: "Expectancy", num: true, render: (r) => na(r.expectancy, (v) => F.susd(v)) }, { k: "avgWin", label: "Avg win", num: true, render: (r) => na(r.avgWin, F.usd) }, { k: "avgLoss", label: "Avg loss", num: true, render: (r) => na(r.avgLoss, F.usd) }, { k: "net", label: "Net P&L", num: true, render: (r) => h("span", { class: F.cls(r.net) }, F.susd(r.net)) }] }).el : U.empty("check", "No live fills", "Trade statistics need fills from the live engine."));
+    });
   },
 });

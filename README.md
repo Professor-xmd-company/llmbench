@@ -84,7 +84,7 @@ llmbench/
 │   ├── risk.py            #   code-enforced risk rules
 │   ├── decisions_db.py    #   SQLite decision log
 │   └── registry.py        #   models.yaml loader (no code changes to add)
-├── dashboard/             # Phase 6: stdlib server + single-page UI
+├── dashboard/             # stdlib server + crimson trading UI (see docs/UI.md)
 ├── scripts/               # Phase 7: start/stop/status/run_tests/add_model
 ├── docker/ + docker-compose.yml   # deployment configs (see Limitations)
 ├── docs/DESIGN.md         # architecture & decisions

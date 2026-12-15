@@ -1,215 +1,60 @@
-/* 01 — Overview */
-App.page("01-overview", {
-  title: "Overview",
-  kicker: "benchmark command",
-  async render(view) {
-    view.innerHTML = `
-      <div class="page-head">
-        <div>
-          <div class="ph-title">Benchmark Overview</div>
-          <div class="ph-desc">One glance at the engine, the recorded benchmark and the LLM agents.
-            This terminal is <b>paper trading only</b> — every number below comes from a real
-            endpoint, never from placeholders.</div>
-        </div>
-        <div class="ph-actions">
-          <button class="btn" id="ov-refresh">↻ Refresh</button>
-        </div>
-      </div>
-
-      <div class="grid-4 mb16" id="ov-stats"></div>
-
-      <div class="split-2-1">
-        <div class="col">
-          <div class="panel">
-            <div class="panel-head">
-              <span class="panel-title">Engine session</span>
-              <span class="badge badge-neutral" id="ov-src">ENGINE</span>
-              <div class="panel-actions small faint" id="ov-session-sub">—</div>
-            </div>
-            <div class="panel-body" id="ov-session">${App.skeletonRows(4)}</div>
-          </div>
-
-          <div class="panel">
-            <div class="panel-head">
-              <span class="panel-title">Recorded leaderboard — top 5</span>
-              <span class="badge badge-neutral">RECORDED</span>
-              <div class="panel-actions">
-                <button class="btn btn-sm" id="ov-full-lb">Full leaderboard</button>
-              </div>
-            </div>
-            <div class="panel-body flush"><div class="table-wrap">
-              <table class="tbl" id="ov-lb"><thead><tr>
-                <th>#</th><th>Bot</th><th class="num">Fills</th>
-                <th class="num">Equity</th><th class="num">Return</th>
-              </tr></thead><tbody>${App.emptyTable(5, "Loading recorded results…")}</tbody></table>
-            </div></div>
-          </div>
-        </div>
-
-        <div class="col">
-          <div class="panel">
-            <div class="panel-head"><span class="panel-title">Open alerts</span>
-              <div class="panel-actions"><button class="btn btn-sm btn-ghost" id="ov-all-alerts">All →</button></div>
-            </div>
-            <div class="panel-body flush" id="ov-alerts">${App.skeletonRows(3)}</div>
-          </div>
-
-          <div class="panel">
-            <div class="panel-head"><span class="panel-title">Quick actions</span></div>
-            <div class="panel-body col">
-              <button class="btn btn-block" data-go="02-terminal">⌁ Open Trade Terminal</button>
-              <button class="btn btn-block" data-go="09-risk">⚠ Risk &amp; Kill Switch</button>
-              <button class="btn btn-block" data-go="11-leaderboard">🥇 Leaderboard</button>
-              <button class="btn btn-block" data-go="12-decision-log">☰ Decision Log</button>
-              <div class="note mt8"><span>ℹ</span><span>Benchmark is <b>paused</b> until you explicitly
-                press START — no LLM orders are sent before that.</span></div>
-            </div>
-          </div>
-        </div>
-      </div>`;
-
-    view.querySelectorAll("[data-go]").forEach(b =>
-      b.addEventListener("click", () => location.hash = "#/" + b.dataset.go));
-    view.querySelector("#ov-full-lb").addEventListener("click", () =>
-      location.hash = "#/11-leaderboard");
-    view.querySelector("#ov-all-alerts").addEventListener("click", () =>
-      location.hash = "#/15-alerts");
-    view.querySelector("#ov-refresh").addEventListener("click", () => refresh());
-
-    const F = App.fmt;
-
-    function statCard(id) { return `<div class="stat"><div class="stat-label"></div>
-      <div class="stat-value">—</div><div class="stat-sub"></div></div>`; }
-
-    async function refresh() {
-      // --- stats row
-      const cards = [
-        ["Engine", "", "gateway"],
-        ["Sim clock", "", "session"],
-        ["Active agents", "", "registry"],
-        ["Decisions logged", "", "db"],
-      ];
-      const wrap = view.querySelector("#ov-stats");
-      if (!wrap.dataset.built) {
-        wrap.innerHTML = cards.map(([l, , k]) =>
-          `<div class="stat" data-k="${k}"><div class="stat-label">${l}</div>
-           <div class="stat-value">…</div><div class="stat-sub">—</div></div>`).join("");
-        wrap.dataset.built = "1";
-      }
-
-      // engine + session
-      try {
-        const m = await App.api("/api/market");
-        const h = m.health || {};
-        const s = m.session || {};
-        const eng = wrap.querySelector('[data-k="gateway"] .stat-value');
-        const engSub = wrap.querySelector('[data-k="gateway"] .stat-sub');
-        eng.textContent = m.connected ? "ONLINE" : "OFFLINE";
-        eng.className = "stat-value " + (m.connected ? "pos" : "neg");
-        engSub.textContent = m.connected
-          ? (h.detail && h.detail.halted ? "halted — kill switch engaged" : "paper engine accepting orders")
-          : (m.error || "no connection");
-        const clk = wrap.querySelector('[data-k="session"] .stat-value');
-        clk.textContent = (m.connected && s.day_date)
-          ? F.date8(m.time_ns) + " " + F.time(m.time_ns) : "—";
-        wrap.querySelector('[data-k="session"] .stat-sub').textContent =
-          !m.connected ? "engine offline — no session"
-          : s.is_open ? `market OPEN · day ${(s.day_index ?? 0) + 1}/${s.days_total ?? "?"}`
-          : `market CLOSED · day ${(s.day_index ?? 0) + 1}/${s.days_total ?? "?"}`;
-        view.querySelector("#ov-session-sub").textContent =
-          (m.connected ? "ABM · " + ((m.market || {}).symbol || "—") : "disconnected");
-
-        view.querySelector("#ov-session").innerHTML = `
-          <div class="grid-3">
-            <div class="kv"><span class="k">Symbol</span><span class="v">${(m.market || {}).symbol || "—"}</span></div>
-            <div class="kv"><span class="k">Bid</span><span class="v ${m.connected ? "pos" : "faint"}">${m.connected && m.market && m.market.bid_cents ? F.px(m.market.bid_cents / 100) : "—"}</span></div>
-            <div class="kv"><span class="k">Ask</span><span class="v ${m.connected ? "neg" : "faint"}">${m.connected && m.market && m.market.ask_cents ? F.px(m.market.ask_cents / 100) : "—"}</span></div>
-            <div class="kv"><span class="k">Bars</span><span class="v">${F.int((m.bars || []).length)}</span></div>
-            <div class="kv"><span class="k">Tape trades</span><span class="v">${F.int((m.tape || []).length)}</span></div>
-            <div class="kv"><span class="k">Session</span><span class="v">${m.connected ? (s.is_open ? "OPEN" : "CLOSED") : "—"}</span></div>
-          </div>
-          <div class="note mt12"><span>ℹ</span><span>Data source: <b>ABIDES simulated market</b>
-          (historical date replay, synthetic agents) — not a live exchange feed.</span></div>`;
-      } catch (e) {
-        wrap.querySelector('[data-k="gateway"] .stat-value').textContent = "ERROR";
-        wrap.querySelector('[data-k="gateway"] .stat-value').className = "stat-value neg";
-        wrap.querySelector('[data-k="gateway"] .stat-sub').textContent = e.message;
-      }
-
-      // registry
-      try {
-        const md = await App.api("/api/models");
-        const act = (md.active || []).length;
-        const el = wrap.querySelector('[data-k="registry"] .stat-value');
-        el.textContent = String(act);
-        el.className = "stat-value " + (act ? "pos" : "muted");
-        wrap.querySelector('[data-k="registry"] .stat-sub').textContent =
-          act ? act + " enabled in registry" : "0 enabled — benchmark paused";
-      } catch (e) {
-        wrap.querySelector('[data-k="registry"] .stat-sub').textContent = e.message;
-      }
-
-      // decisions
-      try {
-        const d = await App.api("/api/decisions?limit=1");
-        const by = (d.summary && d.summary.by_status) || {};
-        wrap.querySelector('[data-k="db"] .stat-value').textContent =
-          F.int(d.summary ? d.summary.total : 0);
-        const bad = (by.error || 0) + (by.invalid || 0);
-        const tot = Object.values(by).reduce((a, b) => a + b, 0) || 1;
-        wrap.querySelector('[data-k="db"] .stat-sub').textContent =
-          `${by.ok || 0} ok · ${by.hold || 0} hold · ${bad} failed`;
-      } catch (e) {
-        wrap.querySelector('[data-k="db"] .stat-sub').textContent = e.message;
-      }
-
-      // leaderboard top-5
-      try {
-        const lb = await App.api("/api/summary");
-        const rows = (lb.leaderboard || []).slice(0, 5);
-        const tb = view.querySelector("#ov-lb tbody");
-        if (!rows.length) {
-          tb.innerHTML = App.emptyTable(5, "No recorded results yet — data/results is empty.");
-        } else {
-          const start = (lb.config && lb.config.starting_cash_usd) || 100000;
-          tb.innerHTML = rows.map((r, i) => {
-            const ret = ((+r.equity - start) / start) * 100;
-            return `<tr>
-              <td class="rank-${i + 1}">${i + 1}</td>
-              <td><b>${r.bot}</b><span class="sub">${r.type} · ${r.mode}</span></td>
-              <td class="num">${F.int(r.fills)}</td>
-              <td class="num">${F.money(r.equity)}</td>
-              <td class="num ${F.signClass(ret)}">${F.pct(ret)}</td>
-            </tr>`;
-          }).join("");
-        }
-      } catch (e) {
-        view.querySelector("#ov-lb tbody").innerHTML =
-          App.emptyTable(5, "Leaderboard unavailable: " + e.message);
-      }
-
-      // alerts
-      try {
-        const a = await App.api("/api/alerts");
-        const list = (a.alerts || []);
-        const box = view.querySelector("#ov-alerts");
-        box.innerHTML = list.length ? list.slice(0, 6).map(al => `
-          <div class="list-row">
-            <span class="dot ${al.level === "critical" ? "dot-err" : al.level === "warning" ? "dot-warn" : "dot-off"}"></span>
-            <div class="grow"><b>${al.title}</b>
-              <span class="sub faint" style="display:block">${al.detail}</span></div>
-            <span class="badge ${al.level === "critical" ? "badge-err" : al.level === "warning" ? "badge-warn" : "badge-neutral"}">${al.level}</span>
-          </div>`).join("")
-          : `<div class="state"><div class="state-icon">✓</div>
-             <div class="state-title">No open alerts</div>
-             <div class="state-detail">Engine, registry and results all look healthy.</div></div>`;
-      } catch (e) {
-        view.querySelector("#ov-alerts").innerHTML =
-          `<div class="tbl-empty">Alerts unavailable: ${e.message}</div>`;
-      }
-    }
-
-    refresh();
-    App.poll(refresh, 5000);
+App.page({
+  id: "overview", path: "overview", title: "Overview", group: "Trading", icon: "grid", nav: true,
+  mount(ctx) {
+    const el = ctx.el;
+    let pct = LS.get("ov.pct", true);
+    const kpis = h("div", { class: "grid cols-6", id: "ov-kpis" });
+    const eqBox = chartBox("tall"), eqLegend = h("div", { class: "legend" });
+    const pxBox = chartBox("short");
+    const lbHost = h("div"), decHost = h("div"), alHost = h("div"), noteHost = h("div", { class: "stack" });
+    const eqSeg = U.seg([{ v: false, l: "Equity $" }, { v: true, l: "Return %" }], pct, (v) => { pct = v; LS.set("ov.pct", v); last && paintEq(last); });
+    el.append(
+      U.pageHead("Overview", "Benchmark equity, market price, ranking and the latest LLM activity in one place."),
+      noteHost,
+      kpis,
+      h("div", { class: "grid split-8-4 mt" },
+        U.panel("Equity curves", { icon: "activity", tools: eqSeg, body: [eqLegend, eqBox], sub: "all bots" }),
+        h("div", { class: "stack" },
+          U.panel("ABM price", { icon: "candles", body: pxBox, tools: h("a", { class: "btn btn-sm", href: "#/terminal" }, "Open terminal") }),
+          U.panel("Top 5 ranking", { icon: "trophy", tools: h("a", { class: "pill-link", href: "#/leaderboard" }, "Full ranking →"), body: lbHost, flush: true }))),
+      h("div", { class: "grid cols-2 mt" },
+        U.panel("Latest LLM decisions", { icon: "message", tools: h("a", { class: "pill-link", href: "#/decisions" }, "Decision log →"), body: decHost, flush: true }),
+        U.panel("Alerts", { icon: "bell", tools: h("a", { class: "pill-link", href: "#/alerts" }, "All alerts →"), body: alHost, flush: true })));
+    let eq, px, last = null, lb;
+    const paintEq = (D_) => {
+      const curves = D.curves(D_.equity);
+      const ser = D.eqSeries(curves, pct);
+      const cfg = { series: ser, yFmt: pct ? (v, st) => F.pct(v, F.dp(st || 1)) : (v, st) => (st < 1 ? F.usd(v, F.dp(st)) : st < 1000 ? F.usd(v, 0) : F.compact(v)), tipFmt: pct ? (v) => F.pct(v, 2) : (v) => F.usd(v), xFmt: (v) => "Step " + Math.round(v), xInt: true, baseline: pct ? 0 : undefined, zero: false };
+      if (!eq) { eq = Charts.lines(eqBox, cfg); eq.legend(eqLegend); } else eq.update(cfg);
+      if (!ser.length) { eqBox.replaceChildren(U.empty("activity", "No equity curve recorded", "Run the benchmark (python -u lumibot_side/run_benchmark.py --mode shared) to record bot equity over time.")); eq = null; }
+    };
+    ctx.watch(["summary", "equity", "market", "models", "decisions", "alerts"], (D_) => {
+      last = D_;
+      const sum = D_.summary || {}, rows = D.bots(sum), m = D_.market || {}, live = D.live(m);
+      const dec = D_.decisions || {}, ds = (dec.summary) || {}, mod = D_.models || {};
+      const tot = rows.reduce((a, r) => a + (r.equity || 0), 0), start = rows.reduce((a, r) => a + (r.start_equity || 0), 0);
+      const best = rows.slice().sort((a, b) => (D.retPct(b) ?? -1e9) - (D.retPct(a) ?? -1e9))[0];
+      const mk = m.market || {}, prices = D.prices(m), lastRec = prices.length ? prices[prices.length - 1][1] : null;
+      const px0 = live ? (mk.mid_cents || mk.last_trade_cents) / 100 : lastRec;
+      const okRate = ds.total ? ((ds.by_status.ok || 0) + (ds.by_status.hold || 0)) / ds.total * 100 : null;
+      setKids(noteHost, D.recordedNote(sum), live ? null : U.offline("Terminal and live order controls are disabled. Everything below is recorded data."));
+      setKids(kpis,
+        U.kpi({ label: "Total equity", value: rows.length ? F.usd(tot, 0) : "—", sub: rows.length ? `${rows.length} bots · start ${F.usd(start, 0)}` : "no recorded bots", cls: "" }),
+        U.kpi({ label: "Best return", value: best && D.retPct(best) !== null ? F.pct(D.retPct(best), 2) : "—", cls: F.cls(D.retPct(best || {})), sub: best ? best.bot : "no data" }),
+        U.kpi({ label: "ABM price", value: px0 !== null && px0 !== undefined ? F.usd(px0) : "—", sub: live ? `live · spread ${F.cents(mk.spread_cents)}` : "last recorded", spark: prices.length > 1 ? Charts.spark(prices.map((p) => p[1])) : null }),
+        U.kpi({ label: "LLM decisions", value: ds.total !== undefined ? F.int(ds.total) : "—", sub: okRate !== null ? `${okRate.toFixed(0)}% ok/hold` : "none logged", bad: okRate !== null && okRate < 50 }),
+        U.kpi({ label: "Active models", value: mod.models ? `${(mod.active || []).length} / ${mod.models.length}` : "—", sub: "paused until START" }),
+        U.kpi({ label: "Engine", value: live ? "Online" : "Offline", cls: live ? "up" : "down", sub: live ? (m.session && m.session.is_open ? "session open" : "session closed") + ` · day ${(m.day_index ?? 0) + 1}` : "gateway unreachable" }));
+      paintEq(D_);
+      const pser = live && m.bars && m.bars.length ? m.bars.map((b, i) => [i, b.close / 100]) : prices;
+      const pcfg = { series: [{ name: "ABM", color: C.crim, points: pser }], area: true, yFmt: (v) => F.num(v, 2), tipFmt: (v) => F.usd(v), xFmt: (v) => (live ? "Bar " : "Step ") + Math.round(v), xInt: true };
+      if (!px) px = Charts.lines(pxBox, pcfg); else px.update(pcfg);
+      lbHost.replaceChildren(U.table({ rows: rows.slice(0, 5), sortable: false, compact: true, onRow: (r) => ctx.go("bots/" + encodeURIComponent(r.bot)), empty: U.empty("trophy", "No ranking yet", "Bots appear here after a benchmark run."),
+        cols: [{ k: "n", label: "#", render: (r) => h("span", { class: "rank r" + (rows.indexOf(r) + 1) }, String(rows.indexOf(r) + 1)) }, { k: "bot", label: "Bot", render: (r) => h("b", null, r.bot) }, { k: "equity", label: "Equity", num: true, render: (r) => F.usd(r.equity, 0) }, { k: "ret", label: "Return", num: true, render: (r) => h("span", { class: F.cls(D.retPct(r)) }, F.pct(D.retPct(r))) }] }).el);
+      const drows = (dec.rows || []).slice(0, 5);
+      decHost.replaceChildren(drows.length ? h("div", { class: "list" }, drows.map((r) => h("div", { class: "item click", onclick: () => ctx.go("decisions") }, U.statusChip(r.status), h("div", { style: { minWidth: 0, flex: 1 } }, h("b", null, r.bot), " ", h("span", { class: "muted" }, (r.action || "—") + (r.quantity ? " × " + r.quantity : "")), h("div", { class: "tiny faint", style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, r.reasoning || r.error || "")), h("span", { class: "tiny faint" }, F.isoTime(r.wall))))) : U.empty("message", "No decisions logged", "LLM decisions will be listed here once the benchmark is started."));
+      const al = ((D_.alerts || {}).alerts || []).slice(0, 4);
+      alHost.replaceChildren(al.length ? h("div", { class: "list" }, al.map((a) => h("div", { class: "item click", onclick: () => ctx.go("alerts") }, h("span", { class: "dot " + (a.level === "critical" ? "bad" : a.level === "warning" ? "warn" : "") }), h("div", { style: { minWidth: 0, flex: 1 } }, h("b", null, a.title), h("div", { class: "tiny faint" }, a.detail))))) : U.empty("check", "All clear", "No active alerts."));
+    });
   },
 });

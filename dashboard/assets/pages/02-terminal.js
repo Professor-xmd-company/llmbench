@@ -1,541 +1,187 @@
-/* 02 — Trade Terminal: 10 functional panels, all wired to real endpoints.
-   chart · depth · order book · recent trades · order entry ·
-   open positions · open orders · order history · trade history · balances */
-App.page("02-terminal", {
-  title: "Trade Terminal",
-  kicker: "ABM · paper orders",
-  async render(view) {
-    view.innerHTML = `
-      <div class="page-head">
-        <div>
-          <div class="ph-title">Trade Terminal</div>
-          <div class="ph-desc">Orders route to the real ABIDES matching engine through the
-            gateway. <b>Paper trading only</b> — no real money, no external venue.</div>
-        </div>
-        <div class="ph-actions">
-          <span class="badge badge-neutral" id="term-src">ENGINE</span>
-          <span class="kv"><span class="k">Clock</span><span class="v" id="term-clock">—</span></span>
-          <span class="kv"><span class="k">State</span><span class="v" id="term-open">—</span></span>
-        </div>
-      </div>
+App.page({
+  id: "terminal", path: "terminal", title: "Trade Terminal", group: "Trading", icon: "candles", nav: true,
+  mount(ctx) {
+    const el = ctx.el;
+    const S = { interval: LS.get("term.iv", 60), ma9: LS.get("term.ma9", true), ma21: LS.get("term.ma21", true), side: "buy", type: "market", acct: LS.get("term.acct", ""), tab: "positions", mineOnly: true, busy: false, last: null };
+    Store.setParam("state", "bar_interval", S.interval);
+    Store.setParam("state", "bar_length", 400);
+    Store.setParam("state", "tape_limit", 60);
 
-      <div class="split-2-1">
-        <div class="col">
-          <!-- 1 · candle chart -->
-          <div class="panel">
-            <div class="panel-head">
-              <span class="panel-title">Price chart</span>
-              <span class="panel-sub" id="chart-sym">—</span>
-              <div class="panel-actions">
-                <span class="kv"><span class="k">Last</span><span class="v" id="chart-last">—</span></span>
-                <span class="kv"><span class="k">Vol</span><span class="v" id="chart-vol">—</span></span>
-              </div>
-            </div>
-            <div class="panel-body" style="padding:8px 10px 4px">
-              <canvas id="ohlc" style="width:100%;height:260px;display:block"></canvas>
-            </div>
-          </div>
+    const strip = h("div", { class: "tstrip" });
+    const chartBox_ = chartBox("tall");
+    const offlineHost = h("div", { class: "stack", style: { marginBottom: "12px" } });
+    const ivSeg = U.seg([{ v: 60, l: "1m" }, { v: 300, l: "5m" }, { v: 900, l: "15m" }], S.interval, (v) => { S.interval = v; LS.set("term.iv", v); Store.setParam("state", "bar_interval", v); Store.refresh("state"); });
+    const cb = (key, label) => h("label", { class: "check" }, h("input", { type: "checkbox", checked: S[key], onchange: (e) => { S[key] = e.target.checked; LS.set("term." + key, S[key]); paint(); } }), label);
+    const tools = h("div", { class: "chart-tools" }, ivSeg, cb("ma9", "MA 9"), cb("ma21", "MA 21"),
+      h("button", { class: "btn btn-icon btn-sm", type: "button", "aria-label": "Zoom in", onclick: () => candles && candles.zoom(0.8) }, icon("plus")),
+      h("button", { class: "btn btn-icon btn-sm", type: "button", "aria-label": "Zoom out", onclick: () => candles && candles.zoom(1.25) }, icon("minus")),
+      h("button", { class: "btn btn-icon btn-sm", type: "button", "aria-label": "Fit chart", onclick: () => candles && candles.fit() }, icon("fit")));
+    const chartPanel = U.panel(null, { cls: "t-chart", flush: true, body: [strip, h("div", { style: { padding: "10px 12px 4px" } }, h("div", { class: "toolbar", style: { justifyContent: "space-between", marginBottom: "6px" } }, h("b", { class: "small" }, "ABM · candles + volume"), tools), offlineHost, chartBox_)] });
 
-          <div class="grid-2">
-            <!-- 3 · order book -->
-            <div class="panel">
-              <div class="panel-head"><span class="panel-title">Order book</span>
-                <span class="panel-sub">L2 top 10</span></div>
-              <div class="panel-body flush"><div class="table-wrap" style="max-height:250px">
-                <table class="tbl" id="book"><thead><tr>
-                  <th class="num">Bid qty</th><th class="num">Bid</th>
-                  <th class="num">Ask</th><th class="num">Ask qty</th>
-                </tr></thead><tbody>${App.emptyTable(4, "Waiting for book…")}</tbody></table>
-              </div></div>
-            </div>
+    /* ---- order form */
+    const acctSel = h("select", { class: "select", "aria-label": "Account", onchange: (e) => { S.acct = e.target.value; LS.set("term.acct", S.acct); paint(); } });
+    const sideSeg = U.seg([{ v: "buy", l: "Buy", cls: "buy" }, { v: "sell", l: "Sell", cls: "sell" }], "buy", (v) => { S.side = v; paint(); }, "buy-sell block");
+    const typeSeg = U.seg([{ v: "market", l: "Market" }, { v: "limit", l: "Limit" }], "market", (v) => { S.type = v; limitField.classList.toggle("hide", v !== "limit"); paint(); }, "block");
+    const qty = h("input", { class: "input", type: "number", inputmode: "numeric", min: "1", step: "1", placeholder: "0", value: "10", "aria-label": "Quantity", oninput: () => paint() });
+    const lim = h("input", { class: "input", type: "number", inputmode: "decimal", min: "0", step: "0.01", placeholder: "0.00", "aria-label": "Limit price", oninput: () => paint() });
+    const limitField = U.field("Limit price (USD)", lim); limitField.classList.add("hide");
+    const sumBox = h("div", { class: "sum" }), why = h("div", { class: "tiny", style: { color: "var(--warn)" } });
+    const pcts = h("div", { class: "pcts" }, [25, 50, 75, 100].map((p) => h("button", { type: "button", onclick: () => { const mx = maxQty(); if (mx > 0) { qty.value = Math.max(1, Math.floor(mx * p / 100)); paint(); } } }, p + "%")));
+    const submit = h("button", { class: "btn btn-lg btn-block", type: "button", onclick: () => review() }, "Place order");
+    const newAcct = h("button", { class: "btn btn-sm", type: "button", onclick: () => createAccount() }, icon("plus"), "New account");
+    const form = U.panel("Order ticket", { icon: "zap", cls: "t-form", tools: newAcct, body: h("div", { class: "oform" }, U.field("Account", acctSel), sideSeg, typeSeg, h("div", { class: "two" }, U.field("Quantity (shares)", qty), limitField), pcts, sumBox, why, submit) });
 
-            <!-- 2 · depth ladder -->
-            <div class="panel">
-              <div class="panel-head"><span class="panel-title">Depth</span>
-                <span class="panel-sub">cumulative</span></div>
-              <div class="panel-body" id="depth">${App.skeletonRows(5)}</div>
-            </div>
-          </div>
+    /* ---- book, tape, depth */
+    const bookHost = h("div", { class: "book" }), tapeHost = h("div"), depthBox = chartBox("short");
+    const bookP = U.panel("Order book", { icon: "list", cls: "t-book", flush: true, body: bookHost, sub: "L2 · click price to use it" });
+    const tapeP = U.panel("Recent trades", { icon: "activity", cls: "t-tape", flush: true, body: h("div", { class: "tbl-scroll-y", style: { maxHeight: "300px" } }, tapeHost) });
+    const depthP = U.panel("Market depth", { icon: "bars", cls: "t-depth", body: depthBox });
 
-          <div class="grid-2">
-            <!-- 8 · open orders -->
-            <div class="panel">
-              <div class="panel-head"><span class="panel-title">Open orders</span>
-                <div class="panel-actions">
-                  <button class="btn btn-sm btn-danger" id="cancel-all">Cancel all</button>
-                </div></div>
-              <div class="panel-body flush"><div class="table-wrap" style="max-height:220px">
-                <table class="tbl" id="open-orders"><thead><tr>
-                  <th>ID</th><th>Side</th><th class="num">Qty</th><th>Type</th>
-                  <th class="num">Price</th><th>Status</th><th></th>
-                </tr></thead><tbody>${App.emptyTable(7, "No open orders")}</tbody></table>
-              </div></div>
-            </div>
+    /* ---- tabs */
+    const tabsEl = U.tabs([{ v: "positions", l: "Positions", n: 0 }, { v: "open", l: "Open orders", n: 0 }, { v: "history", l: "Order history", n: 0 }, { v: "trades", l: "Trade history", n: 0 }, { v: "balances", l: "Balances", n: 0 }], "positions", (v) => { S.tab = v; paintTabs(); });
+    const mine = h("label", { class: "check" }, h("input", { type: "checkbox", checked: true, onchange: (e) => { S.mineOnly = e.target.checked; paintTabs(); } }), "Selected account only");
+    const tabHost = h("div");
+    const tabsP = h("section", { class: "panel t-tabs" }, h("div", { class: "panel-h", style: { paddingBottom: 0 } }, h("div", { style: { flex: 1, minWidth: 0 } }, tabsEl), mine), tabHost);
 
-            <!-- 9 · trade history -->
-            <div class="panel">
-              <div class="panel-head"><span class="panel-title">Trade history</span>
-                <span class="panel-sub">engine fills</span></div>
-              <div class="panel-body flush"><div class="table-wrap" style="max-height:220px">
-                <table class="tbl" id="trade-hist"><thead><tr>
-                  <th>Time</th><th>Side</th><th class="num">Qty</th>
-                  <th class="num">Price</th><th class="num">Value</th>
-                </tr></thead><tbody>${App.emptyTable(5, "No fills yet")}</tbody></table>
-              </div></div>
-            </div>
-          </div>
+    el.append(U.pageHead("Trade Terminal", "Paper trading on the simulated ABM market. Orders go through the real ABIDES order book — no real money."),
+      h("div", { class: "term-grid" }, chartPanel, tabsP, h("div", { class: "t-side" }, form, bookP, tapeP, depthP)));
 
-          <!-- 10 · order history -->
-          <div class="panel">
-            <div class="panel-head"><span class="panel-title">Order history</span>
-              <span class="panel-sub">every submitted order + status</span></div>
-            <div class="panel-body flush"><div class="table-wrap" style="max-height:240px">
-              <table class="tbl" id="order-hist"><thead><tr>
-                <th>ID</th><th>Account</th><th>Side</th><th class="num">Qty</th>
-                <th>Type</th><th class="num">Price</th><th>Status</th><th>Updated</th>
-              </tr></thead><tbody>${App.emptyTable(8, "No orders submitted this session")}</tbody></table>
-            </div></div>
-          </div>
-        </div>
-
-        <!-- right rail -->
-        <div class="col">
-          <!-- 5 · order entry -->
-          <div class="panel">
-            <div class="panel-head"><span class="panel-title">Order entry</span>
-              <span class="badge badge-sim">PAPER</span></div>
-            <div class="panel-body col" id="entry">
-              <div class="row" style="justify-content:space-between">
-                <div class="seg" id="side-seg">
-                  <button data-side="buy" class="on">BUY</button>
-                  <button data-side="sell">SELL</button>
-                </div>
-                <div class="seg" id="type-seg">
-                  <button data-type="market" class="on">MARKET</button>
-                  <button data-type="limit">LIMIT</button>
-                </div>
-              </div>
-              <div class="grid-2">
-                <label class="field">Quantity
-                  <input type="number" id="qty" min="1" step="1" value="1" class="mono">
-                </label>
-                <label class="field" id="limit-field" style="display:none">Limit price
-                  <input type="number" id="lprice" min="0.01" step="0.01" class="mono" placeholder="0.00">
-                </label>
-              </div>
-              <label class="field">Account
-                <select id="acct" class="mono"><option value="">— select —</option></select>
-              </label>
-              <div class="row-between small">
-                <span class="muted">Est. value</span><span class="v num" id="est">—</span>
-              </div>
-              <div class="err-text" id="entry-err" style="display:none"></div>
-              <button class="btn btn-primary btn-block btn-lg" id="submit-order">Place order</button>
-              <div class="hint center">Routes to <span class="mono">POST /api/order</span> → gateway
-                <span class="mono">/order</span>. Market closes are price-collared by the engine.</div>
-            </div>
-          </div>
-
-          <!-- 6 · open positions -->
-          <div class="panel">
-            <div class="panel-head"><span class="panel-title">Open positions</span></div>
-            <div class="panel-body flush"><div class="table-wrap">
-              <table class="tbl" id="positions"><thead><tr>
-                <th>Symbol</th><th class="num">Qty</th><th class="num">Mark</th>
-                <th class="num">Value</th><th class="num">uP&amp;L</th>
-              </tr></thead><tbody>${App.emptyTable(5, "No positions")}</tbody></table>
-            </div></div>
-          </div>
-
-          <!-- 4 · recent trades -->
-          <div class="panel">
-            <div class="panel-head"><span class="panel-title">Recent trades</span>
-              <span class="panel-sub">tape</span></div>
-            <div class="panel-body flush"><div class="table-wrap" style="max-height:240px">
-              <table class="tbl" id="tape"><thead><tr>
-                <th>Time</th><th class="num">Price</th><th class="num">Qty</th>
-              </tr></thead><tbody>${App.emptyTable(3, "Tape empty")}</tbody></table>
-            </div></div>
-          </div>
-
-          <!-- 7 · balances -->
-          <div class="panel">
-            <div class="panel-head"><span class="panel-title">Balances</span></div>
-            <div class="panel-body" id="balances">${App.skeletonRows(4)}</div>
-          </div>
-        </div>
-      </div>`;
-
-    const F = App.fmt;
-    let side = "buy", otype = "market";
-
-    /* ---- entry controls ---- */
-    const segBind = (id, attr, cb) => view.querySelectorAll(`#${id} button`)
-      .forEach(b => b.addEventListener("click", () => {
-        view.querySelectorAll(`#${id} button`).forEach(x => x.classList.remove("on"));
-        b.classList.add("on");
-        cb(b.dataset[attr]);
-      }));
-    segBind("side-seg", "side", v => { side = v; paintSide(); });
-    segBind("type-seg", "type", v => {
-      otype = v;
-      view.querySelector("#limit-field").style.display = v === "limit" ? "" : "none";
-      updateEst();
-    });
-    function paintSide() {
-      const b = view.querySelector("#submit-order");
-      b.textContent = (side === "buy" ? "Buy" : "Sell") + " " +
-        (otype === "market" ? "market" : "limit");
-      b.classList.toggle("btn-success", false);
-      b.style.background = "";
+    let candles = null, depth = null, accts = [];
+    const sym = () => (S.last && S.last.market && S.last.market.symbol) || "ABM";
+    const acc = () => accts.find((a) => a.name === S.acct);
+    const price = () => { const mk = S.last && S.last.market; if (!mk) return null; return S.type === "limit" && +lim.value > 0 ? +lim.value : (S.side === "buy" ? (mk.ask_cents || mk.mid_cents) : (mk.bid_cents || mk.mid_cents)) / (S.type === "limit" && +lim.value > 0 ? 1 : 100); };
+    const px = () => { const mk = S.last && S.last.market; if (!mk) return null; if (S.type === "limit" && +lim.value > 0) return +lim.value; const c = S.side === "buy" ? (mk.ask_cents ?? mk.mid_cents) : (mk.bid_cents ?? mk.mid_cents); return c == null ? null : c / 100; };
+    function maxQty() { const a = acc(), p = px(); if (!a || !p) return 0; if (S.side === "buy") return Math.floor(Math.max(0, a.cash - a.reserved) / p); return a.short ? Math.floor(Math.max(0, a.cash) / p) : Math.max(0, a.qty); }
+    function problem() {
+      const D_ = S.last; if (!D_ || !D_.live) return "Trading engine is offline — orders are disabled.";
+      if (D_.halted) return "Kill switch is engaged — new orders are rejected.";
+      if (!accts.length) return "No trading account yet. Create one to start.";
+      if (!acc()) return "Choose an account.";
+      const q = +qty.value; if (!(q >= 1) || !Number.isInteger(q)) return "Enter a whole quantity of at least 1.";
+      if (S.type === "limit" && !(+lim.value > 0)) return "Enter a limit price.";
+      if (px() === null) return "No market price yet.";
+      const a = acc(); if (S.side === "buy" && q * px() > a.cash - a.reserved + 1e-6) return "Not enough available cash for this order.";
+      if (S.side === "sell" && !a.short && q > a.qty) return `You hold ${F.int(a.qty)} shares — short selling is disabled for this account.`;
+      return "";
     }
-    view.querySelector("#qty").addEventListener("input", updateEst);
-    view.querySelector("#lprice").addEventListener("input", updateEst);
-
-    let midCents = 0;
-    function updateEst() {
-      const q = +view.querySelector("#qty").value;
-      const p = otype === "limit"
-        ? (+view.querySelector("#lprice").value || 0) * 100
-        : midCents;
-      const est = view.querySelector("#est");
-      est.textContent = (q > 0 && p > 0) ? F.money((q * p) / 100) : "—";
+    function paintForm() {
+      const a = acc(), p = px(), q = +qty.value || 0, pr = problem();
+      sumBox.replaceChildren(
+        h("div", null, h("span", { class: "muted" }, "Est. price"), h("b", { class: "mono" }, p == null ? "—" : F.usd(p))),
+        h("div", null, h("span", { class: "muted" }, "Est. value"), h("b", { class: "mono" }, p == null ? "—" : F.usd(p * q))),
+        h("div", null, h("span", { class: "muted" }, "Available cash"), h("span", { class: "mono" }, a ? F.usd(a.cash - a.reserved) : "—")),
+        h("div", null, h("span", { class: "muted" }, "Position"), h("span", { class: "mono" }, a ? F.int(a.qty) + " sh" : "—")));
+      why.textContent = pr;
+      submit.disabled = !!pr;
+      submit.className = "btn btn-lg btn-block " + (S.side === "buy" ? "btn-buy solid" : "btn-sell solid");
+      submit.textContent = (S.side === "buy" ? "Buy " : "Sell ") + sym() + (S.type === "limit" ? " (limit)" : " (market)");
+      $$("button", pcts).forEach((b) => { b.disabled = maxQty() <= 0; });
+    }
+    async function review() {
+      const pr = problem(); if (pr) { Toast.show(pr, "warn"); return; }
+      const q = +qty.value, a = acc(), p = px();
+      const ok = await confirmDialog({ title: "Confirm order", ok: (S.side === "buy" ? "Buy " : "Sell ") + q + " " + sym(), body: U.kv([["Account", a.name], ["Side", S.side.toUpperCase(), S.side === "buy" ? "up" : "down"], ["Type", S.type], ["Quantity", F.int(q)], ["Price", S.type === "limit" ? F.usd(+lim.value) : "≈ " + F.usd(p) + " (market)"], ["Est. value", F.usd(p * q)]]) });
+      if (!ok) return;
+      submit.disabled = true;
+      const body = { account: a.name, side: S.side, quantity: q, order_type: S.type }; if (S.type === "limit") body.limit_price = +lim.value;
+      const r = await api("/api/order", { method: "POST", body });
+      const d = r.data || {};
+      if (r.ok && d.ok) { Toast.show(`Order #${d.order_id} accepted`, "ok"); Store.refresh("state", "fills", "market"); }
+      else Toast.show("Order rejected: " + (d.error || r.error || "unknown error"), "bad", 6000);
+      paintForm();
+    }
+    function createAccount() {
+      const name = h("input", { class: "input", value: "paper-" + (accts.length + 1), "aria-label": "Account name" });
+      const cash = h("input", { class: "input", type: "number", inputmode: "decimal", value: "100000", min: "1", "aria-label": "Starting cash" });
+      const short = h("input", { type: "checkbox" });
+      const live = S.last && S.last.live;
+      const c = Overlay.open({ title: "New paper account", render: () => h("div", { class: "stack" }, live ? null : U.offline("Account creation needs the engine."), U.field("Name", name), U.field("Starting cash (USD)", cash), h("label", { class: "check" }, short, "Allow short selling")),
+        footer: [h("button", { class: "btn", onclick: () => c.close() }, "Cancel"), h("button", { class: "btn btn-primary", disabled: !live, id: "acct-create", onclick: async () => {
+          const nm = name.value.trim(), cs = +cash.value;
+          if (!nm || !(cs > 0)) { Toast.show("Enter a name and starting cash", "warn"); return; }
+          const r = await api("/api/account", { method: "POST", body: { name: nm, cash_cents: Math.round(cs * 100), short_enabled: short.checked } });
+          if (r.ok && r.data && r.data.ok !== false && !r.data.error) { S.acct = nm; LS.set("term.acct", nm); Toast.show("Account created", "ok"); c.close(); Store.refresh("state", "market"); }
+          else Toast.show("Could not create account: " + ((r.data && r.data.error) || r.error), "bad");
+        } }, "Create")] });
+    }
+    async function cancel(o) {
+      const r = await api("/api/cancel", { method: "POST", body: { account: o.account, order_id: o.order_id } });
+      if (r.ok && r.data && r.data.ok !== false) { Toast.show("Cancel requested for #" + o.order_id, "ok"); Store.refresh("state"); } else Toast.show("Cancel failed: " + ((r.data && r.data.error) || r.error), "bad");
     }
 
-    function showErr(msg) {
-      const el = view.querySelector("#entry-err");
-      if (!msg) { el.style.display = "none"; el.textContent = ""; return; }
-      el.style.display = "";
-      el.textContent = msg;
+    function paintBook(mk) {
+      if (!mk) { bookHost.replaceChildren(U.empty("list", "No order book", "Start the engine to see live depth.")); return; }
+      const asks = (mk.asks || []).slice(0, 8), bids = (mk.bids || []).slice(0, 8);
+      const mx = Math.max(1, ...asks.map((r) => r[1]), ...bids.map((r) => r[1]));
+      const row = (cls, r) => h("div", { class: "brow " + cls, role: "button", tabindex: "0", title: "Use this price for a limit order", onclick: () => pick(r[0]), onkeydown: (e) => { if (e.key === "Enter") pick(r[0]); } }, h("span", { class: cls === "ask" ? "down" : "up" }, F.num(r[0] / 100, 2)), h("span", null, F.int(r[1])), h("span", { class: "muted" }, F.compact(r[0] * r[1] / 100)), h("i", { style: { width: (r[1] / mx) * 100 + "%" } }));
+      bookHost.replaceChildren(h("div", { class: "bhead" }, h("span", null, "Price"), h("span", null, "Size"), h("span", null, "Total $")),
+        ...asks.slice().reverse().map((r) => row("ask", r)),
+        h("div", { class: "bmid" }, h("span", null, F.cents(mk.last_trade_cents ?? mk.mid_cents)), h("span", { class: "tiny muted" }, "spread " + F.cents(mk.spread_cents))),
+        ...bids.map((r) => row("bid", r)));
+    }
+    function pick(c) { S.type = "limit"; typeSeg.set("limit"); limitField.classList.remove("hide"); lim.value = (c / 100).toFixed(2); paintForm(); }
+
+    function paintTabs() {
+      const D_ = S.last || {}, st = D_.state || {};
+      const sel = S.mineOnly && S.acct ? S.acct : null;
+      const fl = (D_.fills || []).filter((f) => !sel || f.account === sel);
+      const orders = (st.orders || []).filter((o) => !sel || o.account === sel);
+      const list = accts.filter((a) => !sel || a.name === sel);
+      tabsEl.setCounts({ positions: list.filter((a) => a.qty !== 0).length, open: orders.length, history: fl.length, trades: fl.length, balances: list.length });
+      const offline = !D_.live;
+      const emp = (t, x) => U.empty("inbox", t, x);
+      let t;
+      if (S.tab === "positions") t = U.table({ rows: list.filter((a) => a.qty !== 0), compact: true, empty: emp(offline ? "Engine offline" : "No open positions", offline ? "Live positions need the engine." : "Positions appear after a fill."), cols: [{ k: "name", label: "Account", render: (r) => h("b", null, r.name) }, { k: "symbol", label: "Symbol" }, { k: "qty", label: "Qty", num: true, render: (r) => F.int(r.qty) }, { k: "mid", label: "Mark", num: true, render: (r) => F.usd(r.mid) }, { k: "value", label: "Value", num: true, render: (r) => F.usd(r.value) }, { k: "pnl", label: "Acct P&L", num: true, render: (r) => h("span", { class: F.cls(r.pnl) }, F.susd(r.pnl)) }] });
+      else if (S.tab === "open") t = U.table({ rows: orders, compact: true, empty: emp("No open orders", offline ? "Engine offline." : "Limit orders resting on the book will show here."), cols: [{ k: "order_id", label: "#", render: (r) => "#" + r.order_id }, { k: "account", label: "Account" }, { k: "side", label: "Side", render: (r) => U.sideChip(r.side) }, { k: "type", label: "Type" }, { k: "quantity", label: "Qty", num: true, render: (r) => `${F.int(r.filled)} / ${F.int(r.quantity)}` }, { k: "limit_price_cents", label: "Limit", num: true, render: (r) => F.cents(r.limit_price_cents) }, { k: "status", label: "Status", render: (r) => U.statusChip(r.status) }, { k: "x", label: "", sortable: false, render: (r) => h("button", { class: "btn btn-sm btn-danger", type: "button", onclick: () => cancel(r) }, "Cancel") }] });
+      else if (S.tab === "history") t = U.table({ rows: fl, compact: true, empty: emp("No filled orders", "Order history is built from the fills the engine reports."), cols: [{ k: "time_ns", label: "Time", render: (r) => F.simDT(r.time_ns), sort: (r) => r.time_ns }, { k: "order_id", label: "Order", render: (r) => "#" + r.order_id }, { k: "account", label: "Account" }, { k: "side", label: "Side", render: (r) => U.sideChip(r.side) }, { k: "quantity", label: "Qty", num: true, render: (r) => F.int(r.quantity) }, { k: "price_cents", label: "Avg price", num: true, render: (r) => F.cents(r.price_cents) }, { k: "st", label: "Status", sortable: false, render: () => U.statusChip("filled") }] });
+      else if (S.tab === "trades") t = U.table({ rows: fl, compact: true, sortKey: "time_ns", empty: emp("No trades yet", offline ? "Engine offline." : "Your fills will be listed here."), cols: [{ k: "time_ns", label: "Time", render: (r) => F.simDT(r.time_ns) }, { k: "fill_id", label: "Fill", render: (r) => "#" + r.fill_id }, { k: "account", label: "Account" }, { k: "side", label: "Side", render: (r) => U.sideChip(r.side) }, { k: "quantity", label: "Qty", num: true, render: (r) => F.int(r.quantity) }, { k: "price_cents", label: "Price", num: true, render: (r) => F.cents(r.price_cents) }, { k: "val", label: "Value", num: true, sort: (r) => r.quantity * r.price_cents, render: (r) => F.usd(r.quantity * r.price_cents / 100) }, { k: "fee_cents", label: "Fee", num: true, render: (r) => F.cents(r.fee_cents) }] });
+      else t = U.table({ rows: list, compact: true, empty: emp(offline ? "Engine offline" : "No accounts", "Create a paper account from the order ticket."), cols: [{ k: "name", label: "Account", render: (r) => h("b", null, r.name) }, { k: "cash", label: "Cash", num: true, render: (r) => F.usd(r.cash) }, { k: "reserved", label: "Reserved", num: true, render: (r) => F.usd(r.reserved) }, { k: "value", label: "Position value", num: true, render: (r) => F.usd(r.value) }, { k: "equity", label: "Equity", num: true, render: (r) => F.usd(r.equity) }, { k: "start", label: "Start", num: true, render: (r) => F.usd(r.start) }] });
+      tabHost.replaceChildren(t.el);
     }
 
-    view.querySelector("#submit-order").addEventListener("click", async () => {
-      showErr("");
-      const acct = view.querySelector("#acct").value;
-      const q = Math.floor(+view.querySelector("#qty").value);
-      const lp = +view.querySelector("#lprice").value;
-      if (!acct) return showErr("Select an account first.");
-      if (!(q > 0)) return showErr("Quantity must be a positive integer.");
-      if (otype === "limit" && !(lp > 0)) return showErr("Limit price must be > 0.");
-      const body = { account: acct, side, quantity: q, order_type: otype };
-      if (otype === "limit") body.limit_price = lp;
-      const btn = view.querySelector("#submit-order");
-      btn.disabled = true;
-      const label = btn.textContent;
-      btn.innerHTML = `<span class="spin"></span> Sending to engine…`;
-      try {
-        const r = await App.api("/api/order", { method: "POST", body });
-        if (r.ok === false || r.error) {
-          showErr(r.error || "Engine rejected the order.");
-          App.toast("Order rejected", r.error || "unknown", "err");
-        } else {
-          App.toast("Order accepted",
-            `order_id ${r.order_id} · ${side.toUpperCase()} ${q} ${otype}`, "ok");
-          refresh();
-        }
-      } catch (e) {
-        showErr(e.message);
-        App.toast("Order failed", e.message, "err");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = label;
-        paintSide();
-      }
-    });
-
-    view.querySelector("#cancel-all").addEventListener("click", () => {
-      App.confirmDialog({
-        title: "Cancel all open orders?",
-        bodyHTML: `<div class="note danger"><span>⚠</span><span>This sends
-          <span class="mono">POST /api/cancel_all</span> to the gateway and cancels
-          <b>every</b> pending simulated order for all accounts.</span></div>`,
-        confirmLabel: "Cancel all orders",
-        async onConfirm(veil, close) {
-          const r = await App.api("/api/cancel_all", { method: "POST", body: {} });
-          App.toast("Cancel all",
-            `${r.cancelled || 0} cancelled` + (r.errors && r.errors.length
-              ? `, ${r.errors.length} errors` : ""),
-            (r.errors && r.errors.length) ? "warn" : "ok");
-          close();
-          refresh();
-        },
-      });
-    });
-
-    /* ---- chart ---- */
-    function drawChart(bars, lastCents) {
-      const cv = view.querySelector("#ohlc");
-      if (!cv) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const W = cv.clientWidth || 600, H = cv.clientHeight || 260;
-      cv.width = W * dpr; cv.height = H * dpr;
-      const ctx = cv.getContext("2d");
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, W, H);
-      if (!bars.length) {
-        ctx.fillStyle = "#5C5C66";
-        ctx.font = "12px sans-serif";
-        ctx.fillText("No bars yet — the session clock must reach market open.", 14, H / 2);
-        return;
-      }
-      const padR = 64, padB = 20, padT = 8;
-      const plotW = W - padR, plotH = H - padB - padT;
-      const show = bars.slice(-80);
-      let hi = -Infinity, lo = Infinity;
-      show.forEach(b => { hi = Math.max(hi, b.high); lo = Math.min(lo, b.low); });
-      const span = Math.max(1, hi - lo);
-      hi += span * 0.06; lo -= span * 0.06;
-      const y = p => padT + (hi - p) / (hi - lo) * plotH;
-      const cw = plotW / show.length;
-      const bw = Math.max(2, Math.min(14, cw * 0.62));
-
-      // grid
-      ctx.strokeStyle = "rgba(41,37,44,.6)";
-      ctx.fillStyle = "#5C5C66";
-      ctx.font = "10px ui-monospace, monospace";
-      ctx.lineWidth = 1;
-      for (let i = 0; i <= 4; i++) {
-        const p = lo + (hi - lo) * i / 4;
-        const yy = Math.round(y(p)) + .5;
-        ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(plotW, yy); ctx.stroke();
-        ctx.fillText((p / 100).toFixed(2), plotW + 6, yy + 3);
-      }
-      // candles
-      show.forEach((b, i) => {
-        const x = i * cw + cw / 2;
-        const up = b.close >= b.open;
-        ctx.strokeStyle = ctx.fillStyle = up ? "#26C281" : "#F04452";
-        ctx.beginPath(); ctx.moveTo(x, y(b.high)); ctx.lineTo(x, y(b.low)); ctx.stroke();
-        const top = y(Math.max(b.open, b.close));
-        const hgt = Math.max(1, Math.abs(y(b.open) - y(b.close)));
-        ctx.fillRect(x - bw / 2, top, bw, hgt);
-        // volume
-        const vmax = Math.max(...show.map(s => s.volume || 0)) || 1;
-        const vh = (b.volume || 0) / vmax * (padB - 6);
-        ctx.globalAlpha = 0.35;
-        ctx.fillRect(x - bw / 2, H - padB - vh + 4, bw, vh);
-        ctx.globalAlpha = 1;
-      });
-      // last price line
-      if (lastCents) {
-        ctx.strokeStyle = "rgba(200,16,46,.85)";
-        ctx.setLineDash([4, 4]);
-        ctx.beginPath();
-        ctx.moveTo(0, y(lastCents)); ctx.lineTo(plotW, y(lastCents)); ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = "#C8102E";
-        ctx.fillRect(plotW, y(lastCents) - 8, padR, 16);
-        ctx.fillStyle = "#fff";
-        ctx.font = "10px ui-monospace, monospace";
-        ctx.fillText((lastCents / 100).toFixed(2), plotW + 6, y(lastCents) + 3);
-      }
-    }
-
-    /* ---- refresh loop ---- */
-    async function refresh() {
-      // engine state
-      let st;
-      try {
-        st = await App.api("/api/market");
-      } catch (e) {
-        view.querySelector("#term-open").textContent = "OFFLINE";
-        view.querySelector("#term-open").className = "v neg";
-        return;
-      }
-      const m = st.market || {}, s = st.session || {};
-      view.querySelector("#term-clock").textContent =
-        st.time_ns ? F.date8(st.time_ns) + " " + F.time(st.time_ns) : "—";
-      view.querySelector("#term-open").textContent =
-        st.connected === false ? "OFFLINE" : (s.is_open ? "OPEN" : "CLOSED");
-      view.querySelector("#term-open").className = "v " +
-        (st.connected === false ? "neg" : s.is_open ? "pos" : "warn-text");
-      view.querySelector("#chart-sym").textContent =
-        (m.symbol || "—") + " · 1m candles";
-      midCents = m.mid_cents || 0;
-      const last = (st.tape && st.tape.length)
-        ? st.tape[st.tape.length - 1][1] : m.last_trade_cents;
-      view.querySelector("#chart-last").textContent = last ? F.px(last / 100) : "—";
-      view.querySelector("#chart-vol").textContent = F.int(m.volume_today || 0);
-      drawChart(st.bars || [], last);
-      updateEst();
-
-      // order book (2 · L2)
-      const bids = (m.bids || []).slice(0, 10), asks = (m.asks || []).slice(0, 10);
-      const bookBody = view.querySelector("#book tbody");
-      if (!bids.length && !asks.length) {
-        bookBody.innerHTML = App.emptyTable(4,
-          s.is_open ? "Book empty" : "Market closed — book builds after open");
+    function paint() {
+      const D_ = S.last; if (!D_) return;
+      const st = D_.state, mk = D_.market;
+      // header strip
+      const bars = D_.live && st ? (st.bars || []).map((b) => ({ t: b.time_ns, o: b.open / 100, h: b.high / 100, l: b.low / 100, c: b.close / 100, v: b.volume })) : [];
+      const open0 = bars.length ? bars[0].o : null, lastP = mk ? (mk.last_trade_cents ?? mk.mid_cents) / 100 : null;
+      const chg = open0 && lastP !== null ? (lastP / open0 - 1) * 100 : null;
+      const cell = (l, v, c, big) => h("div", { class: "s" }, h("div", { class: "l" }, l), h("div", { class: "v " + (c || "") + (big ? " big" : "") }, v));
+      strip.replaceChildren(cell(sym(), lastP !== null ? F.usd(lastP) : "—", F.cls(chg), true), cell("Change (chart)", chg !== null ? F.pct(chg) : "—", F.cls(chg)), cell("Bid", mk ? F.cents(mk.bid_cents) : "—", "up"), cell("Ask", mk ? F.cents(mk.ask_cents) : "—", "down"), cell("Spread", mk ? F.cents(mk.spread_cents) : "—"), cell("Volume today", mk ? F.int(mk.volume_today) : "—"), cell("Sim time", D_.live && st ? F.simTime(st.time_ns) : "—"), cell("Session", D_.live && st && st.session ? (st.session.is_open ? "OPEN" : "CLOSED") : "—", D_.live && st && st.session && st.session.is_open ? "up" : "warn"));
+      // chart
+      const lines = ((st && st.orders) || []).filter((o) => o.limit_price_cents && (!S.acct || o.account === S.acct)).map((o) => ({ price: o.limit_price_cents / 100, color: o.side === "buy" ? C.up : C.down, label: (o.side === "buy" ? "BUY " : "SELL ") + (o.quantity - o.filled) }));
+      if (D_.live) {
+        offlineHost.replaceChildren();
+        const cfg = { bars, ma: { 9: S.ma9, 21: S.ma21 }, lines, tFmt: (t) => (S.interval >= 900 ? F.simTime(t).slice(0, 5) : F.simTime(t).slice(0, 5)), emptyText: "Waiting for the first bars of the session" };
+        if (!candles) candles = Charts.candles(chartBox_, cfg); else candles.update(cfg);
       } else {
-        let cumB = 0, cumA = 0;
-        const rows = [];
-        for (let i = 0; i < Math.max(bids.length, asks.length); i++) {
-          const b = bids[i], a = asks[i];
-          if (b) cumB += b[1];
-          if (a) cumA += a[1];
-          rows.push(`<tr>
-            <td class="num pos">${b ? F.int(b[1]) : ""}</td>
-            <td class="num pos">${b ? F.px(b[0] / 100) : ""}</td>
-            <td class="num neg">${a ? F.px(a[0] / 100) : ""}</td>
-            <td class="num neg">${a ? F.int(a[1]) : ""}</td></tr>`);
-        }
-        bookBody.innerHTML = rows.join("");
+        const rec = D.prices(D_.marketRaw);
+        offlineHost.replaceChildren(U.offline("Live candles, order book and orders need the engine. Showing the recorded 1-minute mid price instead."));
+        candles = null;
+        const cfg = { series: [{ name: "ABM mid (recorded)", color: C.crim, points: rec }], area: true, yFmt: (v) => F.num(v, 2), tipFmt: F.usd, xFmt: (v) => "Step " + Math.round(v), xInt: true };
+        if (!chartBox_._line) chartBox_._line = Charts.lines(chartBox_, cfg); else chartBox_._line.update(cfg);
+        if (!rec.length) chartBox_.replaceChildren(U.empty("candles", "No price data", "Start the engine or run the benchmark to record prices."));
       }
-
-      // depth (2 · cumulative bars)
-      const depthEl = view.querySelector("#depth");
-      if (!bids.length && !asks.length) {
-        depthEl.innerHTML = `<div class="tbl-empty">Depth unavailable until market open.</div>`;
-      } else {
-        const all = [...bids.map(b => ({ p: b[0], q: b[1], side: "b" })),
-                     ...asks.map(a => ({ p: a[0], q: a[1], side: "a" }))];
-        const maxQ = Math.max(...all.map(x => x.q), 1);
-        let cB = 0, cA = 0;
-        depthEl.innerHTML = all.map(x => {
-          if (x.side === "b") cB += x.q; else cA += x.q;
-          const cum = x.side === "b" ? cB : cA;
-          const w = (cum / Math.max(cB, cA)) * 100;
-          return `<div class="row" style="gap:8px;margin-bottom:4px">
-            <span class="num ${x.side === "b" ? "pos" : "neg"}" style="width:74px;font-size:11.5px">${F.px(x.p / 100)}</span>
-            <div class="grow" style="height:14px;background:#0C0C10;border-radius:3px;overflow:hidden">
-              <div style="height:100%;width:${w.toFixed(1)}%;background:${x.side === "b" ? "rgba(38,194,129,.35)" : "rgba(240,68,82,.35)"}"></div>
-            </div>
-            <span class="num faint" style="width:58px;text-align:right;font-size:11px">${F.int(cum)}</span>
-          </div>`;
-        }).join("");
-      }
-
-      // tape (4 · recent trades)
-      const tape = (st.tape || []).slice(-14).reverse();
-      const tapeBody = view.querySelector("#tape tbody");
-      tapeBody.innerHTML = tape.length ? tape.map(t => `
-        <tr><td class="num faint">${F.time(t[0])}</td>
-        <td class="num">${F.px(t[1] / 100)}</td>
-        <td class="num">${F.int(t[2])}</td></tr>`).join("")
-        : App.emptyTable(3, s.is_open ? "Tape empty" : "Market closed");
-
-      // accounts: positions (6) + balances (7) + entry account list (5)
-      const accts = st.accounts || {};
-      const names = Object.keys(accts);
-      const sel = view.querySelector("#acct");
-      const keep = sel.value;
-      sel.innerHTML = `<option value="">— select —</option>` +
-        names.map(n => `<option value="${n}">${n}</option>`).join("");
-      if (names.includes(keep)) sel.value = keep;
-
-      const posRows = [], balRows = [];
-      names.forEach(n => {
-        const a = accts[n];
-        const cash = (a.cash_cents || 0) / 100;
-        const pos = a.positions || {};
-        const syms = Object.keys(pos);
-        if (!syms.length) {
-          posRows.push(`<tr><td colspan="5"><div class="tbl-empty">${n}: flat (no positions)</div></td></tr>`);
-        }
-        let posVal = 0;
-        syms.forEach(sym => {
-          const q = pos[sym];
-          const mark = (sym === (m.symbol || sym)) ? (m.mid_cents || 0) : 0;
-          const val = q * mark / 100;
-          posVal += val;
-          // honest uP&L: engine does not expose cost basis → show mark value only
-          posRows.push(`<tr>
-            <td><b>${sym}</b><span class="sub">${n}</span></td>
-            <td class="num">${F.int(q)}</td>
-            <td class="num">${mark ? F.px(mark / 100) : "—"}</td>
-            <td class="num">${F.money(val)}</td>
-            <td class="num faint" title="Cost basis not exposed by the engine">n/a</td>
-          </tr>`);
-        });
-        const equity = cash + posVal;
-        const start = (a.starting_cash_cents || 0) / 100;
-        const pnl = start ? equity - start : 0;
-        balRows.push(`<div class="list-row">
-          <b class="mono">${n}</b>
-          <span class="grow"></span>
-          <span class="kv"><span class="k">cash</span><span class="v">${F.money(cash)}</span></span>
-          <span class="kv"><span class="k">equity</span><span class="v">${F.money(equity)}</span></span>
-          <span class="kv"><span class="k">P&L</span>
-            <span class="v ${F.signClass(pnl)}">${start ? F.money(pnl) : "—"}</span></span>
-        </div>`);
-      });
-      view.querySelector("#positions tbody").innerHTML =
-        posRows.length ? posRows.join("") : App.emptyTable(5, "No accounts yet — create one below");
-      view.querySelector("#balances").innerHTML =
-        balRows.length ? balRows.join("") :
-        `<div class="state"><div class="state-icon">◎</div>
-         <div class="state-title">No accounts</div>
-         <div class="state-detail">Create a paper account with equal starting capital
-         ($100,000) to trade.</div>
-         <button class="btn btn-primary mt8" id="mk-acct">Create paper account</button></div>`;
-      const mk = view.querySelector("#mk-acct");
-      if (mk) mk.addEventListener("click", async () => {
-        try {
-          const r = await App.api("/api/account", {
-            method: "POST",
-            body: { name: "terminal" + Math.floor(Math.random() * 900 + 100),
-                    cash_cents: 10000000 },
-          });
-          if (r.error) App.toast("Account rejected", r.error, "err");
-          else App.toast("Paper account created", r.name + " · $100,000.00", "ok");
-          refresh();
-        } catch (e) { App.toast("Account failed", e.message, "err"); }
-      });
-
-      // orders: open (8) + history (10)
-      const orders = st.orders || [];
-      const open = orders.filter(o => ["open", "accepted", "partially_filled",
-        "cancel_requested"].includes(String(o.status).toLowerCase()));
-      const openBody = view.querySelector("#open-orders tbody");
-      openBody.innerHTML = open.length ? open.map(o => `
-        <tr><td class="num">${o.order_id}</td>
-        <td class="${o.side === "buy" ? "pos" : "neg"}"><b>${String(o.side).toUpperCase()}</b></td>
-        <td class="num">${F.int(o.quantity)}</td>
-        <td>${o.order_type}</td>
-        <td class="num">${o.limit_price ? F.px(o.limit_price / 100) : "mkt"}</td>
-        <td><span class="badge badge-warn">${o.status}</span></td>
-        <td><button class="btn btn-sm btn-danger" data-cancel="${o.order_id}">✕</button></td></tr>`).join("")
-        : App.emptyTable(7, "No open orders");
-      openBody.querySelectorAll("[data-cancel]").forEach(btn =>
-        btn.addEventListener("click", async () => {
-          const acctSel = view.querySelector("#acct").value ||
-            (orders.find(o => o.order_id == btn.dataset.cancel) || {}).account || "";
-          try {
-            const r = await App.api("/api/cancel", {
-              method: "POST",
-              body: { account: acctSel, order_id: +btn.dataset.cancel },
-            });
-            if (r.error) App.toast("Cancel failed", r.error, "err");
-            else App.toast("Cancel requested", "order " + btn.dataset.cancel, "ok");
-            refresh();
-          } catch (e) { App.toast("Cancel failed", e.message, "err"); }
-        }));
-
-      const histBody = view.querySelector("#order-hist tbody");
-      histBody.innerHTML = orders.length ? orders.slice().reverse().map(o => `
-        <tr><td class="num">${o.order_id}</td><td class="mono small">${o.account || "—"}</td>
-        <td class="${o.side === "buy" ? "pos" : "neg"}">${o.side}</td>
-        <td class="num">${F.int(o.quantity)}</td><td>${o.order_type}</td>
-        <td class="num">${o.limit_price ? F.px(o.limit_price / 100) : "mkt"}</td>
-        <td><span class="badge ${/fill/.test(o.status) ? "badge-ok" : /cancel/.test(o.status) ? "badge-neutral" : "badge-warn"}">${o.status}</span></td>
-        <td class="num faint">${o.update_ts ? F.time(o.update_ts) : "—"}</td></tr>`).join("")
-        : App.emptyTable(8, "No orders submitted this session");
-
-      // fills (9)
-      try {
-        const f = await App.api("/api/fills");
-        const fills = (f.fills || []).slice().reverse();
-        const fb = view.querySelector("#trade-hist tbody");
-        fb.innerHTML = fills.length ? fills.slice(0, 30).map(x => `
-          <tr><td class="num faint">${F.time(x.time_ns)}</td>
-          <td class="${x.side === "buy" ? "pos" : "neg"}"><b>${x.side}</b></td>
-          <td class="num">${F.int(x.quantity)}</td>
-          <td class="num">${F.px((x.price_cents || 0) / 100)}</td>
-          <td class="num">${F.money(x.quantity * (x.price_cents || 0) / 100)}</td></tr>`).join("")
-          : App.emptyTable(5, "No fills yet this session");
-      } catch { /* keep previous */ }
+      if (D_.live && chartBox_._line) { chartBox_._line.destroy(); chartBox_._line = null; chartBox_.replaceChildren(); candles = Charts.candles(chartBox_, { bars, ma: { 9: S.ma9, 21: S.ma21 }, lines, tFmt: (t) => F.simTime(t).slice(0, 5) }); }
+      // accounts + selector
+      accts = D_.live ? D.accounts(D_.marketRaw, st) : [];
+      const names = accts.map((a) => a.name);
+      if (!names.includes(S.acct)) S.acct = names[0] || "";
+      const want = names.join("|");
+      if (acctSel._names !== want) { acctSel.replaceChildren(...(names.length ? names : ["No accounts"]).map((n) => h("option", { value: names.length ? n : "" }, n))); acctSel._names = want; }
+      acctSel.value = S.acct; acctSel.disabled = !names.length;
+      paintBook(D_.live ? mk : null);
+      const tape = D_.live && st ? (st.tape || []).slice(-30).reverse() : [];
+      tapeHost.replaceChildren(U.table({ rows: tape.map((r, i, arr) => ({ t: r[0], p: r[1], q: r[2], prev: arr[i + 1] ? arr[i + 1][1] : r[1] })), sortable: false, compact: true, cards: false, empty: U.empty("activity", "No trades yet", D_.live ? "The tape fills as the market trades." : "Engine offline."), cols: [{ k: "t", label: "Time", render: (r) => F.simTime(r.t) }, { k: "p", label: "Price", num: true, render: (r) => h("span", { class: r.p >= r.prev ? "up" : "down" }, F.cents(r.p)) }, { k: "q", label: "Qty", num: true, render: (r) => F.int(r.q) }] }).el);
+      const dcfg = { bids: mk ? mk.bids.map((r) => [r[0] / 100, r[1]]) : [], asks: mk ? mk.asks.map((r) => [r[0] / 100, r[1]]) : [], mid: mk ? mk.mid_cents / 100 : null };
+      if (!D_.live) { depthBox.replaceChildren(U.empty("bars", "No depth data", "Engine offline.")); depth = null; }
+      else { if (!depth) depth = Charts.depth(depthBox, dcfg); else depth.update(dcfg); }
+      paintForm(); paintTabs();
     }
-
-    refresh();
-    App.poll(refresh, 2500);
+    ctx.watch(["state", "market", "fills"], (R) => {
+      const m = R.market || {}, live = !!m.connected && !!(R.state && R.state.connected);
+      S.last = { live, halted: !!(m.health && m.health.halted), state: live ? R.state : null, market: live ? R.state.market : null, marketRaw: m, fills: ((R.fills || {}).fills) || [] };
+      paint();
+    });
   },
 });

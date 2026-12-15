@@ -1,0 +1,125 @@
+/* ============================================================================
+   CRIMSON — design tokens + base.
+   Dark glass terminal. Crimson = brand / glow only. Green = profit,
+   coral-red = loss, amber = warning. No blue, no purple.
+   ========================================================================== */
+:root {
+  color-scheme: dark;
+
+  --bg: #050508;
+  --ink: #F5F2F4;
+  --ink-2: #BEB7BD;
+  --ink-3: #8A838C;
+  --ink-4: #5E5860;
+
+  --glass: rgba(18, 15, 21, .70);
+  --glass-hi: rgba(28, 23, 31, .82);
+  --glass-lo: rgba(12, 10, 15, .55);
+  --line: rgba(255, 255, 255, .08);
+  --line-2: rgba(255, 255, 255, .15);
+
+  --crimson: #DC143C;
+  --crimson-d: #A50F2D;
+  --crimson-glow: rgba(220, 20, 60, .38);
+  --crimson-soft: rgba(220, 20, 60, .15);
+  --crimson-line: rgba(220, 20, 60, .5);
+
+  --profit: #2FD592;
+  --profit-soft: rgba(47, 213, 146, .13);
+  --loss: #FF6B78;
+  --loss-soft: rgba(255, 107, 120, .14);
+  --warn: #F4B456;
+  --warn-soft: rgba(244, 180, 86, .14);
+  --mute-soft: rgba(255, 255, 255, .07);
+
+  --font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+          "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", "Cascadia Code", Menlo,
+          Consolas, monospace;
+
+  --r-lg: 16px;
+  --r-md: 12px;
+  --r-sm: 8px;
+
+  --nav-w: 240px;
+  --top-h: 60px;
+  --bot-h: 64px;
+  --pad: 24px;
+  --gap: 16px;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --t-fast: 130ms var(--ease);
+  --t-med: 220ms var(--ease);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  -webkit-text-size-adjust: 100%;
+  background: var(--bg);
+  scroll-behavior: auto;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.5 var(--font);
+  letter-spacing: .005em;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+}
+
+body.ov-open { overflow: hidden; }
+
+::selection { background: var(--crimson-soft); color: #fff; }
+
+h1, h2, h3, h4, p { margin: 0; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--crimson); outline-offset: 2px; border-radius: 6px; }
+
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.muted { color: var(--ink-2); }
+.faint { color: var(--ink-3); }
+.up { color: var(--profit); }
+.down { color: var(--loss); }
+.warn { color: var(--warn); }
+.crim { color: var(--crimson); }
+.tiny { font-size: 12px; }
+.small { font-size: 13px; }
+.upper { text-transform: uppercase; letter-spacing: .09em; }
+.nowrap { white-space: nowrap; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hide { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* scrollbars */
+* { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.28); background-clip: content-box; border: 2px solid transparent; }
+
+/* background canvas — fixed, never takes layout space */
+#bg {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  z-index: 0;
+  pointer-events: none;
+  display: block;
+}
+body[data-bg="off"] #bg { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+body[data-motion="off"] *, body[data-motion="off"] *::before, body[data-motion="off"] *::after {
+  animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important;
+}
+body[data-density="compact"] { --pad: 16px; --gap: 12px; font-size: 13px; }
