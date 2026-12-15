@@ -35,4 +35,4 @@ Added (additive): `GET /api/state` — passthrough of the gateway `/state` (tape
 - `flows.py BASE OUT` — market/limit order, oversell block, cancel, new account, kill switch + resume, simulator advance (needs the fake gateway).
 
 Run: `python3 dashboard/server.py &` then `python3 tests/ui/crawl.py http://localhost:8788 /tmp/shots offline`.
-Last result: 60/60 route checks clean (offline and test-gateway), all interaction and flow checks pass. Screenshots: `artifacts/screenshots/ui/`.
+Last result: 60/60 route checks clean (offline and test-gateway), all interaction and flow checks pass. Screenshots are written to the OUTDIR passed to the test script (e.g. `/tmp/shots`) and are regenerable — stored copies were cleaned out.
