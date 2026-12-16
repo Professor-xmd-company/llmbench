@@ -1,0 +1,18 @@
+# Render free plan sleeps a web service after ~15 min without HTTP
+# traffic — every wake then costs a few minutes of engine bootstrap.
+# This ping hits the site every 10 minutes so it never idles out.
+# (Public repo → scheduled workflows are free/unlimited; GH disables
+# them after 60 days without repo activity — any push re-activates.)
+name: Render keep-alive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping llmbench-terminal (keeps instance awake)
+        run: curl -sf -m 60 https://llmbench-terminal.onrender.com/ -o /dev/null || true
