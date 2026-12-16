@@ -33,9 +33,17 @@ NS_PER_DAY = 86_400 * 1_000_000_000
 
 
 class MarketController:
-    def __init__(self, settings_path: Optional[str] = None, log_root: str = "/home/user/llmbench/data"):
+    def __init__(self, settings_path: Optional[str] = None,
+                 log_root: Optional[str] = None):
         self.settings = load_settings(settings_path)
+        if log_root is None:
+            # repo root/data — portable (Render mounts the repo elsewhere)
+            log_root = os.path.join(
+                os.path.dirname(os.path.dirname(
+                    os.path.dirname(os.path.abspath(__file__)))),
+                "data")
         self.log_root = log_root
+        os.makedirs(self.log_root, exist_ok=True)
         self.lock = threading.RLock()
         self.total_days = int(self.settings.get("continuous", {}).get("days", 1))
 

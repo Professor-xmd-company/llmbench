@@ -10,6 +10,7 @@ This module is executed with the ABIDES virtualenv (Python 3.9).
 from __future__ import annotations
 
 import copy
+import os
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 
@@ -20,7 +21,10 @@ import yaml
 # Settings
 # ---------------------------------------------------------------------------
 
-DEFAULT_SETTINGS_PATH = "/home/user/llmbench/config/market.yaml"
+# repo root = abides_side/.. — must work on any host (Render mounts the
+# repo at /opt/render/project/src, dev boxes at /home/user/llmbench)
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_SETTINGS_PATH = os.path.join(_REPO_ROOT, "config", "market.yaml")
 
 
 def load_settings(path: Optional[str] = None) -> Dict[str, Any]:

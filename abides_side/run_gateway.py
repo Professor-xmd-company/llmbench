@@ -31,7 +31,8 @@ logging.getLogger("abides").setLevel(logging.WARNING)
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--settings", default="/home/user/llmbench/config/market.yaml")
+    # None → market_config.DEFAULT_SETTINGS_PATH (repo-relative, portable)
+    ap.add_argument("--settings", default=None)
     ap.add_argument("--port", type=int, default=8711)
     ap.add_argument("--host", default="0.0.0.0")
     args = ap.parse_args()
