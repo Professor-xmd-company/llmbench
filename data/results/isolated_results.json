@@ -7,7 +7,7 @@
     "starting_cash_usd": 100000,
     "interval_s": 60
   },
-  "wall_s": 16.3,
+  "wall_s": 15.0,
   "per_bot": {
     "bl_random": {
       "iterations": 12,

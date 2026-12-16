@@ -555,7 +555,7 @@ const App = (() => {
     const mkt = App.market || {};
     const halted = !!(mkt.health && mkt.health.halted);
     const online = !!mkt.connected;
-    items.push(
+    if (!window.VIEW_ONLY) items.push(
       { label: online ? (halted ? "Resume trading" : "Engage kill switch") : "Kill switch (engine offline)", grp: "Actions", ic: "power",
         act: async () => {
           if (!online) { Toast.show("Trading engine is offline — the kill switch needs a reachable gateway.", "warn"); return; }

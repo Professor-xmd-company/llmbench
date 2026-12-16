@@ -54,6 +54,13 @@ ASSETS_DIR = os.path.join(DASH_DIR, "assets")
 RESULTS = os.path.join(ROOT, "data", "results")
 DB_PATH = os.path.join(ROOT, "data", "db", "decisions.db")
 GATEWAY_URL = os.environ.get("LLMBENCH_GATEWAY", "http://127.0.0.1:8711")
+# VIEW-ONLY: the dashboard is a showcase.  Humans may navigate/view/export, but
+# every mutating endpoint (orders, cancels, accounts, kill switch, sim clock,
+# model toggles) is refused so nothing can disturb the running agents.
+# Set LLMBENCH_READONLY=0 only for maintenance.
+READ_ONLY = os.environ.get("LLMBENCH_READONLY", "1").strip().lower() not in ("0", "false", "no", "off")
+MUTATING = ("/api/models", "/api/market-advance", "/api/sim", "/api/order",
+            "/api/cancel", "/api/account", "/api/kill-switch")
 PORT = int(os.environ.get("PORT") or os.environ.get("LLMBENCH_DASH_PORT", "8788"))
 NY = ZoneInfo("America/New_York")
 
@@ -956,6 +963,13 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 body = {}
 
+            if READ_ONLY and path in MUTATING:
+                return self._json(
+                    {"ok": False, "read_only": True,
+                     "error": "View-only mode: trading and control actions are "
+                              "performed by the agents, not from this dashboard."},
+                    code=403)
+
             if path == "/api/models":
                 from llm_side.registry import set_enabled
                 name = str(body.get("name") or "")
@@ -1047,6 +1061,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, f.read(), "text/html; charset=utf-8")
             if path.startswith("/assets/"):
                 return self._static(path[len("/assets/"):])
+            if path == "/api/mode":
+                return self._json({"read_only": READ_ONLY})
+
             if path == "/api/summary":
                 lb = _leaderboard()
                 res = _results_json("shared") or {}

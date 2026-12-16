@@ -1,0 +1,330 @@
+{
+  "mode": "isolated",
+  "config": {
+    "mode": "shared",
+    "seed": 42,
+    "symbol": "ABM",
+    "starting_cash_usd": 100000,
+    "interval_s": 60
+  },
+  "wall_s": 16.3,
+  "per_bot": {
+    "bl_random": {
+      "iterations": 12,
+      "reason": "max_iterations",
+      "fills": 4,
+      "final": {
+        "cash": 89999.7,
+        "position_qty": 10,
+        "equity": 99997.35
+      }
+    },
+    "bl_ma_crossover": {
+      "iterations": 12,
+      "reason": "max_iterations",
+      "fills": 0,
+      "final": {
+        "cash": 100000.0,
+        "position_qty": 0,
+        "equity": 100000.0
+      }
+    },
+    "bl_buy_hold": {
+      "iterations": 12,
+      "reason": "max_iterations",
+      "fills": 1,
+      "final": {
+        "cash": 47499.5,
+        "position_qty": 50,
+        "equity": 97474.25
+      }
+    }
+  },
+  "equity": [
+    {
+      "iteration": 0,
+      "time": "2021-02-05T09:42:00-05:00",
+      "bot": "bl_random@iso0",
+      "cash": 89999.7,
+      "position_qty": 10,
+      "equity": 99997.35
+    },
+    {
+      "iteration": 1,
+      "time": "2021-02-05T09:42:00-05:00",
+      "bot": "bl_ma_crossover@iso1",
+      "cash": 100000.0,
+      "position_qty": 0,
+      "equity": 100000.0
+    },
+    {
+      "iteration": 2,
+      "time": "2021-02-05T09:42:00-05:00",
+      "bot": "bl_buy_hold@iso2",
+      "cash": 47499.5,
+      "position_qty": 50,
+      "equity": 97474.25
+    }
+  ],
+  "prices": [
+    {
+      "iteration": 1,
+      "time": "2021-02-05T09:30:00-05:00",
+      "mid_cents": 100000.0,
+      "market": 0,
+      "bot": "bl_random"
+    },
+    {
+      "iteration": 2,
+      "time": "2021-02-05T09:31:00-05:00",
+      "mid_cents": 100008.5,
+      "market": 0,
+      "bot": "bl_random"
+    },
+    {
+      "iteration": 3,
+      "time": "2021-02-05T09:32:00-05:00",
+      "mid_cents": 100005.5,
+      "market": 0,
+      "bot": "bl_random"
+    },
+    {
+      "iteration": 4,
+      "time": "2021-02-05T09:33:00-05:00",
+      "mid_cents": 100005.5,
+      "market": 0,
+      "bot": "bl_random"
+    },
+    {
+      "iteration": 5,
+      "time": "2021-02-05T09:34:00-05:00",
+      "mid_cents": 100000.5,
+      "market": 0,
+      "bot": "bl_random"
+    },
+    {
+      "iteration": 6,
+      "time": "2021-02-05T09:35:00-05:00",
+      "mid_cents": 100000.0,
+      "market": 0,
+      "bot": "bl_random"
+    },
+    {
+      "iteration": 7,
+      "time": "2021-02-05T09:36:00-05:00",
+      "mid_cents": 99994.5,
+      "market": 0,
+      "bot": "bl_random"
+    },
+    {
+      "iteration": 8,
+      "time": "2021-02-05T09:37:00-05:00",
+      "mid_cents": 99994.5,
+      "market": 0,
+      "bot": "bl_random"
+    },
+    {
+      "iteration": 9,
+      "time": "2021-02-05T09:38:00-05:00",
+      "mid_cents": 99994.0,
+      "market": 0,
+      "bot": "bl_random"
+    },
+    {
+      "iteration": 10,
+      "time": "2021-02-05T09:39:00-05:00",
+      "mid_cents": 99994.5,
+      "market": 0,
+      "bot": "bl_random"
+    },
+    {
+      "iteration": 11,
+      "time": "2021-02-05T09:40:00-05:00",
+      "mid_cents": 99990.5,
+      "market": 0,
+      "bot": "bl_random"
+    },
+    {
+      "iteration": 12,
+      "time": "2021-02-05T09:41:00-05:00",
+      "mid_cents": 99977.5,
+      "market": 0,
+      "bot": "bl_random"
+    },
+    {
+      "iteration": 1,
+      "time": "2021-02-05T09:30:00-05:00",
+      "mid_cents": 100000.0,
+      "market": 1,
+      "bot": "bl_ma_crossover"
+    },
+    {
+      "iteration": 2,
+      "time": "2021-02-05T09:31:00-05:00",
+      "mid_cents": 100008.5,
+      "market": 1,
+      "bot": "bl_ma_crossover"
+    },
+    {
+      "iteration": 3,
+      "time": "2021-02-05T09:32:00-05:00",
+      "mid_cents": 100005.5,
+      "market": 1,
+      "bot": "bl_ma_crossover"
+    },
+    {
+      "iteration": 4,
+      "time": "2021-02-05T09:33:00-05:00",
+      "mid_cents": 100005.5,
+      "market": 1,
+      "bot": "bl_ma_crossover"
+    },
+    {
+      "iteration": 5,
+      "time": "2021-02-05T09:34:00-05:00",
+      "mid_cents": 100000.5,
+      "market": 1,
+      "bot": "bl_ma_crossover"
+    },
+    {
+      "iteration": 6,
+      "time": "2021-02-05T09:35:00-05:00",
+      "mid_cents": 100000.0,
+      "market": 1,
+      "bot": "bl_ma_crossover"
+    },
+    {
+      "iteration": 7,
+      "time": "2021-02-05T09:36:00-05:00",
+      "mid_cents": 99994.5,
+      "market": 1,
+      "bot": "bl_ma_crossover"
+    },
+    {
+      "iteration": 8,
+      "time": "2021-02-05T09:37:00-05:00",
+      "mid_cents": 99994.5,
+      "market": 1,
+      "bot": "bl_ma_crossover"
+    },
+    {
+      "iteration": 9,
+      "time": "2021-02-05T09:38:00-05:00",
+      "mid_cents": 99994.0,
+      "market": 1,
+      "bot": "bl_ma_crossover"
+    },
+    {
+      "iteration": 10,
+      "time": "2021-02-05T09:39:00-05:00",
+      "mid_cents": 99994.5,
+      "market": 1,
+      "bot": "bl_ma_crossover"
+    },
+    {
+      "iteration": 11,
+      "time": "2021-02-05T09:40:00-05:00",
+      "mid_cents": 99990.5,
+      "market": 1,
+      "bot": "bl_ma_crossover"
+    },
+    {
+      "iteration": 12,
+      "time": "2021-02-05T09:41:00-05:00",
+      "mid_cents": 99977.5,
+      "market": 1,
+      "bot": "bl_ma_crossover"
+    },
+    {
+      "iteration": 1,
+      "time": "2021-02-05T09:30:00-05:00",
+      "mid_cents": 100000.0,
+      "market": 2,
+      "bot": "bl_buy_hold"
+    },
+    {
+      "iteration": 2,
+      "time": "2021-02-05T09:31:00-05:00",
+      "mid_cents": 105000.0,
+      "market": 2,
+      "bot": "bl_buy_hold"
+    },
+    {
+      "iteration": 3,
+      "time": "2021-02-05T09:32:00-05:00",
+      "mid_cents": 105000.0,
+      "market": 2,
+      "bot": "bl_buy_hold"
+    },
+    {
+      "iteration": 4,
+      "time": "2021-02-05T09:33:00-05:00",
+      "mid_cents": 100022.0,
+      "market": 2,
+      "bot": "bl_buy_hold"
+    },
+    {
+      "iteration": 5,
+      "time": "2021-02-05T09:34:00-05:00",
+      "mid_cents": 100009.0,
+      "market": 2,
+      "bot": "bl_buy_hold"
+    },
+    {
+      "iteration": 6,
+      "time": "2021-02-05T09:35:00-05:00",
+      "mid_cents": 100001.5,
+      "market": 2,
+      "bot": "bl_buy_hold"
+    },
+    {
+      "iteration": 7,
+      "time": "2021-02-05T09:36:00-05:00",
+      "mid_cents": 99995.5,
+      "market": 2,
+      "bot": "bl_buy_hold"
+    },
+    {
+      "iteration": 8,
+      "time": "2021-02-05T09:37:00-05:00",
+      "mid_cents": 99995.5,
+      "market": 2,
+      "bot": "bl_buy_hold"
+    },
+    {
+      "iteration": 9,
+      "time": "2021-02-05T09:38:00-05:00",
+      "mid_cents": 99986.5,
+      "market": 2,
+      "bot": "bl_buy_hold"
+    },
+    {
+      "iteration": 10,
+      "time": "2021-02-05T09:39:00-05:00",
+      "mid_cents": 99987.5,
+      "market": 2,
+      "bot": "bl_buy_hold"
+    },
+    {
+      "iteration": 11,
+      "time": "2021-02-05T09:40:00-05:00",
+      "mid_cents": 99984.5,
+      "market": 2,
+      "bot": "bl_buy_hold"
+    },
+    {
+      "iteration": 12,
+      "time": "2021-02-05T09:41:00-05:00",
+      "mid_cents": 99965.5,
+      "market": 2,
+      "bot": "bl_buy_hold"
+    }
+  ],
+  "identical_markets": false,
+  "identical_prefix_iters": 2,
+  "first_fill_iter": {
+    "0": 4,
+    "2": 2
+  },
+  "note": "same-seed isolated markets: identical price series until each bot's own first fill (its impact), proving bots cannot affect each other's market"
+}

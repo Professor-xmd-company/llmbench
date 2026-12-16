@@ -134,7 +134,7 @@ class SpiderRig {
         this.moveSpeed = 4;
         this.arrived = true;
         this.strikeT = 1;
-        this.turnRate = 7;
+        this.turnRate = 14;
         this.angVel = 0;
         this.yaw = 0;
         this.ang = 0;
@@ -331,12 +331,12 @@ class SpiderRig {
                 this.heading += step;
                 turnNow = step / Math.max(dt, 1e-4);
                 const align = Math.max(0, Math.cos(da));
-                const v = Math.min(this.moveSpeed * s, dist * 3.4 + 0.5 * s) * (0.12 + 0.88 * align * align);
+                const v = Math.min(this.moveSpeed * s, dist * 5.5 + 0.6 * s) * (0.12 + 0.88 * align * align);
                 dx = Math.cos(this.heading) * v;
                 dy = Math.sin(this.heading) * v;
             }
         }
-        const kv = 1 - Math.exp(-6 * dt);
+        const kv = 1 - Math.exp(-10 * dt);
         this.vel.x += (dx - this.vel.x) * kv;
         this.vel.y += (dy - this.vel.y) * kv;
         if (this.treadmill <= 0) {
@@ -347,7 +347,7 @@ class SpiderRig {
         this.angVel = approach(this.angVel, turnNow, 10, dt);
         // body bob: twice per stride, amplitude with speed
         const sn = this.speed / s;
-        const stepT = clamp(0.3 - 0.022 * sn, 0.12, 0.3);
+        const stepT = clamp(0.3 - 0.022 * sn, 0.085, 0.3);
         if (sn > 0.12)
             this.bobPhase += dt * ((TAU * 2) / (stepT * 2.5));
         const amp = clamp(sn / 3, 0, 1);
@@ -413,7 +413,7 @@ class SpiderRig {
         const vlx = this.vel.x * c + this.vel.y * sn;
         const vly = -this.vel.x * sn + this.vel.y * c;
         const spd = this.speed / s;
-        const T = clamp(0.3 - 0.022 * spd, 0.12, 0.3);
+        const T = clamp(0.3 - 0.022 * spd, 0.085, 0.3);
         const th = 0.13;
         const lead = Math.min(0.4, (Math.hypot(vlx, vly) / s) * T * 0.75);
         const lift = 0.17 + 0.03 * Math.min(spd, 5);
@@ -1257,7 +1257,7 @@ class SpiderRig {
         const [x, y] = this.proj(this.pos.x, this.pos.y, (this.bodyZ + 0.95) * s);
         const stateCol = this.state === "buy" ? BUY_RGB : this.state === "sell" ? SELL_RGB : this.state === "risk" ? AMBER : this.state === "error" ? RED : this.base;
         const main = `${this.tag} · ${STATE_TEXT[this.state]}`;
-        const fs = clamp(Math.round(s * 0.36), 9, 13);
+        const fs = clamp(Math.round(s * 0.3), 10, 16);
         ctx.save();
         ctx.font = `600 ${fs}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
         ctx.textBaseline = "middle";

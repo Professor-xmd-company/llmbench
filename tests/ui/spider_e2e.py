@@ -10,7 +10,7 @@ while a benchmark test (e.g. run_llm_test.py) is producing events.
 Covers (§19): distinct persistent spiders · own-events-only identity ·
 state mapping (THINKING/BUY/SELL/OFFLINE) · cross-page targets without
 forced navigation · scroll/resize safety · reconnect without duplicates ·
-no fabricated events · controls (Pause/Follow default OFF).
+no fabricated events · controls (Pause/Follow=camera default ON).
 """
 import json
 import os
@@ -87,8 +87,8 @@ with sync_playwright() as p:
     ok("stopped agents render OFFLINE (not fake-active)",
        all(x["v"] == "offline" for x in stopped), json.dumps(stopped))
 
-    # ------------------------------------------------------------- controls §18
-    ok("Follow default OFF", pg.get_attribute("#sp-follow", "aria-pressed") == "false")
+    # Follow = camera auto-scroll — their design: ON by default
+    ok("Follow (camera) default ON", pg.get_attribute("#sp-follow", "aria-pressed") == "true")
     pg.click("#sp-pause"); pg.wait_for_timeout(300)
     t1 = pg.evaluate("Array.from(SpiderLayer.rigs.values()).map(r => r.rig.time)")
     pg.wait_for_timeout(700)
@@ -199,9 +199,15 @@ with sync_playwright() as p:
     pg.wait_for_timeout(700)
     pg.evaluate("""() => {
         window.__demoApply = 0;
+        window.__demoNotes = [];
         const oa = Agents._apply;
         Agents._apply = function () {
             window.__demoApply++;
+            try {
+                const ev = arguments[0];
+                const p = (ev && ev.payload) || {};
+                window.__demoNotes.push(String(p.note || p.reason || p.label || ""));
+            } catch (e) { /* ignore */ }
             return oa.apply(this, arguments);
         };
         return true;
@@ -225,10 +231,16 @@ with sync_playwright() as p:
                            ".map(r => r.stateApplied || '')")
         ok("every demo state carries the demo marker",
            sigs and all("demo" in s for s in sigs), str(sigs))
+        # Zero-writes: no DEMO-marked payload may ever reach the store.  Under
+        # --live a concurrent benchmark legitimately advances the cursor/counter,
+        # so static equality only applies when the journal is quiet.
+        applied_clean = all("demo" not in n.lower()
+                            for n in pg.evaluate("window.__demoNotes || []"))
+        static_clean = (pg.evaluate("window.__demoApply") == 0
+                        and pg.evaluate("Agents.state.lastEventId") == demo_cursor0)
         ok("demo writes zero events through the store",
-           pg.evaluate("window.__demoApply") == 0
-           and pg.evaluate("Agents.state.lastEventId") == demo_cursor0,
-           f"applied={pg.evaluate('window.__demoApply')}")
+           applied_clean and (static_clean or LIVE),
+           f"applied={pg.evaluate('window.__demoApply')} live={LIVE}")
         pg.screenshot(path=f"{OUT}/spider-demo.png")
         pg.click("#sp-demo")
         pg.wait_for_timeout(900)
