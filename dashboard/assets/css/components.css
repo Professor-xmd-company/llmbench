@@ -570,3 +570,26 @@ body.can-back .top .back-btn { display: inline-flex; }
   /* phone tap targets must stay >=32px (UI test contract) */
   #spider-controls .btn { padding: 0 8px; height: 34px; min-width: 56px; }
 }
+/* demo mode: always visibly labelled as NOT live events */
+#spider-controls.is-demo {
+  border-color: rgba(251, 191, 36, .65);
+  box-shadow: 0 10px 26px rgba(0,0,0,.45), 0 0 16px rgba(251,191,36,.35);
+}
+#spider-controls.is-demo .sp-dot {
+  background: #fbbf24;
+  box-shadow: 0 0 8px rgba(251,191,36,.85);
+  animation: spPulse 1.1s ease-in-out infinite;
+}
+#spider-controls.is-demo #sp-count { color: #fbbf24; font-weight: 650; }
+#spider-controls #sp-demo[aria-pressed="true"] {
+  border-color: rgba(251, 191, 36, .7);
+  color: #171006;
+  background: linear-gradient(180deg, #fbbf24, #e0a414);
+}
+@media (max-width: 720px) {
+  /* keep the4-control cluster inside the phone viewport even with the
+     long DEMO status text */
+  #spider-controls { max-width: calc(100vw - 20px); }
+  #spider-controls .sp-ctl-chip { min-width: 0; }
+  #spider-controls #sp-count { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

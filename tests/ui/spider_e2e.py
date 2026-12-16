@@ -194,6 +194,52 @@ with sync_playwright() as p:
     after_re = pg.evaluate("Agents.state.lastEventId")
     ok("reconnect keeps cursor monotonic", after_re >= store_max, f"{store_max} -> {after_re}")
 
+    # ------------------------------------------- demo mode (labelled, §14h)
+    pg.evaluate("location.hash='#/overview'")
+    pg.wait_for_timeout(700)
+    pg.evaluate("""() => {
+        window.__demoApply = 0;
+        const oa = Agents._apply;
+        Agents._apply = function () {
+            window.__demoApply++;
+            return oa.apply(this, arguments);
+        };
+        return true;
+    }""")
+    demo_cursor0 = pg.evaluate("Agents.state.lastEventId")
+    demo_ok = True
+    if pg.locator("#sp-demo").count() and not pg.is_disabled("#sp-demo"):
+        pg.click("#sp-demo")
+        pg.wait_for_timeout(1300)
+        ok("demo starts and is labelled DEMO",
+           pg.get_attribute("#sp-demo", "aria-pressed") == "true"
+           and "DEMO" in pg.inner_text("#sp-count"),
+           pg.inner_text("#sp-count"))
+        p1 = pg.evaluate("JSON.stringify(Array.from(SpiderLayer.rigs.values())"
+                         ".map(r => [r.rig.position.x, r.rig.position.y]))")
+        pg.wait_for_timeout(2600)
+        p2 = pg.evaluate("JSON.stringify(Array.from(SpiderLayer.rigs.values())"
+                         ".map(r => [r.rig.position.x, r.rig.position.y]))")
+        ok("demo moves the spiders", p1 != p2)
+        sigs = pg.evaluate("Array.from(SpiderLayer.rigs.values())"
+                           ".map(r => r.stateApplied || '')")
+        ok("every demo state carries the demo marker",
+           sigs and all("demo" in s for s in sigs), str(sigs))
+        ok("demo writes zero events through the store",
+           pg.evaluate("window.__demoApply") == 0
+           and pg.evaluate("Agents.state.lastEventId") == demo_cursor0,
+           f"applied={pg.evaluate('window.__demoApply')}")
+        pg.screenshot(path=f"{OUT}/spider-demo.png")
+        pg.click("#sp-demo")
+        pg.wait_for_timeout(900)
+        ok("demo stops and restores the real count",
+           pg.get_attribute("#sp-demo", "aria-pressed") == "false"
+           and "DEMO" not in pg.inner_text("#sp-count"),
+           pg.inner_text("#sp-count"))
+    else:
+        demo_ok = False
+        ok("demo button available", False, "missing or disabled")
+
     # ------------------------------------------------------ honest emptiness
     ok("no console/page errors during spider run",
        not errs, "; ".join(errs[:4]))

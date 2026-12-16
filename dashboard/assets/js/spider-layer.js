@@ -182,6 +182,26 @@
     return rec;
   }
 
+  /* resolve a target_key to a viewport destination (shared by real + demo) */
+  function destinationForKey(key, rec) {
+    const res = Registry.resolve(key);
+    if (!res) return null;
+    if (res.mode === "dock") {
+      if (!res.el && !res.page) return null;
+      let x = res.x, y = res.y;
+      if (!res.el) { const h = homeOf(rec.slotIdx); x = h.x; y = h.y; }
+      return { kind: "dock", key, page: res.page, x, y };
+    }
+    /* direct: clamp into viewport so a scrolled-away element becomes an
+       edge wait instead of walking off-canvas (scroll-safe, §19) */
+    const pad = rec.rig.s * 1.2;
+    return {
+      kind: "direct", key, page: res.page,
+      x: Math.max(pad, Math.min(innerWidth - pad, res.x)),
+      y: Math.max(pad + 44, Math.min(innerHeight - pad, res.y)),
+    };
+  }
+
   function desiredFor(a, rec, now) {
     /* pick the destination for this agent right now (spec §14/§15) */
     const view = Agents.viewOf(a);
@@ -199,23 +219,73 @@
     } else if (queueMode === false && rec.queue.length) {
       rec.queue.length = 0;   // follow OFF → only latest target counts
     }
+    return destinationForKey(key, rec);
+  }
 
-    const res = Registry.resolve(key);
-    if (!res) return null;
-    if (res.mode === "dock") {
-      if (!res.el && !res.page) return null;
-      let x = res.x, y = res.y;
-      if (!res.el) { const h = homeOf(rec.slotIdx); x = h.x; y = h.y; }
-      return { kind: "dock", key, page: res.page, x, y };
+  /* ------------------------------------------------------ demo mode (§14h)
+     A SCRIPTED, EXPLICITLY-LABELLED visual rehearsal the user can trigger
+     when the engine is offline.  It NEVER writes to the journal, the SSE
+     stream or the Agents store — every rig note and the control cluster
+     show a DEMO marker, and stopping it restores the real store state. */
+  const Demo = {
+    on: false,
+    timers: new Map(),        // agent id -> {i, t}
+  };
+
+  function demoPlan(id) {
+    return [
+      { key: "market.candles", view: "observe", note: "demo · market read", hold: 2.0 },
+      { key: `llm.tokens:${id}:1:1`, view: "think", note: "demo · thinking…", hold: 2.4 },
+      { key: "risk-meter", view: "risk", note: "demo · risk check", hold: 1.7 },
+      { key: "orders.ticket", view: "buy", note: "demo · buy signal", hold: 1.9 },
+      { key: "orders.fills", view: "fill", note: "demo · filled", hold: 1.6 },
+      { key: "decisions.decision-row:1", view: "error", note: "demo · rejected", hold: 1.6 },
+      { key: `bots.agent-card:${id}`, view: "observe", note: "demo · regroup", hold: 1.8 },
+    ];
+  }
+
+  function demoStepFor(id, now) {
+    let st = Demo.timers.get(id);
+    const plan = demoPlan(id);
+    if (!st) {
+      /* stagger agents so the demo shows two different phases at once */
+      const off = id.split("").reduce((s, ch) => s + ch.charCodeAt(0), 0);
+      st = { i: off % plan.length, t: now };
+      Demo.timers.set(id, st);
     }
-    /* direct: clamp into viewport so a scrolled-away element becomes an
-       edge wait instead of walking off-canvas (scroll-safe, §19) */
-    const pad = rec.rig.s * 1.2;
-    return {
-      kind: "direct", key, page: res.page,
-      x: Math.max(pad, Math.min(innerWidth - pad, res.x)),
-      y: Math.max(pad + 44, Math.min(innerHeight - pad, res.y)),
-    };
+    const step = plan[st.i % plan.length];
+    if (now - st.t >= step.hold * 1000) {
+      st.i = (st.i + 1) % plan.length;
+      st.t = now;
+      return plan[st.i];
+    }
+    return step;
+  }
+
+  function setDemo(on) {
+    Demo.on = on;
+    Demo.timers.clear();
+    const el = document.getElementById("spider-controls");
+    const btn = document.getElementById("sp-demo");
+    const count = document.getElementById("sp-count");
+    if (el) el.classList.toggle("is-demo", on);
+    if (count) {
+      if (on) {
+        count.textContent = "DEMO — scripted, not live events";
+      } else {
+        const list = Agents.list();
+        const online = list.filter((a) => Agents.viewOf(a) !== "offline").length;
+        count.textContent = list.length
+          ? `${online}/${list.length} agent${list.length > 1 ? "s" : ""}`
+          : "no agents";
+      }
+    }
+    if (btn) {
+      btn.setAttribute("aria-pressed", String(on));
+      btn.textContent = on ? "Stop demo" : "Demo";
+    }
+    /* force a state re-sync from the real store when the demo ends */
+    for (const rec of Layer.rigs.values()) rec.stateApplied = "";
   }
 
   function slotOffset(agentId, key) {
@@ -237,16 +307,32 @@
     /* 1. resolve desired destination for every agent */
     for (const a of list) {
       const rec = ensureRig(a);
-      const d = desiredFor(a, rec, now);
+      let d;
+      if (Demo.on) {
+        /* scripted rehearsal — drives the rig only; the store is untouched */
+        const step = demoStepFor(a.id, now);
+        rec.demoView = step.view;
+        rec.demoNote = step.note;
+        d = destinationForKey(step.key, rec);
+        if (!d) {
+          const h = rec.home || homeOf(rec.slotIdx || 0);
+          d = { kind: "home", key: null, x: h.x, y: h.y };
+        }
+      } else {
+        rec.demoView = null;
+        rec.demoNote = null;
+        d = desiredFor(a, rec, now);
+      }
       rec.desired = d;
       rec.wantKey = d ? (d.key || ("home:" + a.id)) : null;
-      /* follow queue: record every new real target (§15) */
-      if (d && d.key && (rec.queue.length === 0 ||
+      /* follow queue: record every new real target (§15) — never in demo */
+      if (!Demo.on && d && d.key && (rec.queue.length === 0 ||
           rec.queue[rec.queue.length - 1].key !== d.key)) {
         rec.queue.push({ key: d.key, page: d.page });
         if (rec.queue.length > CFG.queueMax) rec.queue.shift();
       }
-      if (d && d.kind === "direct" && d.key === (rec.queue[0] || {}).key &&
+      if (!Demo.on && d && d.kind === "direct" &&
+          d.key === (rec.queue[0] || {}).key &&
           Layer.follow && now >= Layer.followSuspendedUntil) {
         /* consumed the head target once arrived */
         if (!rec.rig.isMoving) rec.queue.shift();
@@ -297,11 +383,13 @@
         rec.wantPt = { x, y };
         rec.appliedKey = p.rec.wantKey;
       }
-      /* state + note (label) */
-      const view = Agents.viewOf(a);
+      /* state + note (label) — demo overrides are always marked "demo" */
+      const view = (Demo.on && rec.demoView) ? rec.demoView : Agents.viewOf(a);
       const rigState = VIEW_TO_RIG[view] || "observe";
-      let note = a.viewNote || "";
-      if (rec.desired.kind === "dock") note = `→ ${rec.desired.page}`;
+      let note = (Demo.on && rec.demoNote) ? rec.demoNote : (a.viewNote || "");
+      if (rec.desired.kind === "dock") {
+        note = `→ ${rec.desired.page}` + (Demo.on ? " · demo" : "");
+      }
       const sig = rigState + "|" + note;
       if (sig !== rec.stateApplied) {
         rig.setState(rigState, note);
@@ -384,6 +472,13 @@
         for (const rec of Layer.rigs.values()) rec.queue.length = 0;
       }
     });
+    const demoBtn = document.getElementById("sp-demo");
+    if (demoBtn) {
+      demoBtn.addEventListener("click", () => {
+        if (!Demo.on && !Agents.list().length) return;  // nothing to animate
+        setDemo(!Demo.on);
+      });
+    }
     /* Follow suspends while the user navigates/scrolls (spec §15) */
     const suspend = () => {
       if (Layer.follow) {
@@ -397,15 +492,24 @@
     Agents.on((st) => {
       const list = Agents.list();
       const online = list.filter((a) => Agents.viewOf(a) !== "offline").length;
-      count.textContent = list.length
-        ? `${online}/${list.length} agent${list.length > 1 ? "s" : ""}`
-        : "no agents";
+      if (!Demo.on) {
+        count.textContent = list.length
+          ? `${online}/${list.length} agent${list.length > 1 ? "s" : ""}`
+          : "no agents";
+      }
       dot.classList.toggle("on", !!st.gatewayOnline);
       dot.classList.toggle("flow", !!st.engineOnline);
       el.classList.toggle("hide", false);
       el.title = st.gatewayOnline
         ? "Engine online — spiders mirror real backend events"
         : "Engine offline — spiders idle (no fabricated activity)";
+      const demoBtn = document.getElementById("sp-demo");
+      if (demoBtn) {
+        demoBtn.disabled = !list.length && !Demo.on;
+        demoBtn.title = list.length
+          ? "Scripted visual demo of spider movement — clearly labelled DEMO, writes no events, engine state unchanged"
+          : "No agents in the event journal yet — nothing to animate";
+      }
     });
   }
 
@@ -434,6 +538,8 @@
 
   window.SpiderLayer = Layer;
   window.SpiderRegistry = Registry;
-  /* test hook: shared-destination slot math (spec §16 no-overlap) */
+  /* test hooks: shared-destination slot math (§16) + demo control */
   Layer._slotOffset = slotOffset;
+  Layer._setDemo = setDemo;
+  Layer.demo = Demo;
 })();
