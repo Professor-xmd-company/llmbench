@@ -1218,10 +1218,15 @@ def _ensure_engine_env():
     # Render ships uv with Python downloads disabled (system interpreter
     # only) — but we need BOTH py3.9 (ABIDES) and py3.13 (lumibot), so
     # allow uv's managed downloads for these venv creations.
-    # Render pins uv to system-only interpreters (UV_PYTHON_PREFERENCE=
-    # only-system / downloads never); we need py3.9 (ABIDES) + py3.13
-    # (lumibot) — re-enable managed downloads for these venv creations.
-    env = dict(os.environ, UV_NO_CACHE="1", UV_PYTHON_DOWNLOADS="true",
+    # Render pins uv to system-only interpreters (UV_NO_MANAGED_PYTHON=1,
+    # downloads never, preference only-system); we need py3.9 (ABIDES) +
+    # py3.13 (lumibot) — drop the pin for these venv creations.  The
+    # no-managed flag must be REMOVED (presence conflicts with preference).
+    env = dict(os.environ)
+    env.pop("UV_NO_MANAGED_PYTHON", None)
+    env.pop("UV_PYTHON_DOWNLOADS", None)
+    env.pop("UV_PYTHON_PREFERENCE", None)
+    env.update(UV_NO_CACHE="1", UV_PYTHON_DOWNLOADS="true",
                UV_PYTHON_PREFERENCE="managed")
 
     def run(cmd):
