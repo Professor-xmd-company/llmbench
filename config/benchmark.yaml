@@ -17,8 +17,8 @@ baselines:
   - buy_hold
 
 # LLM bots: names of ACTIVE entries in config/models.yaml (registry).
-# Ships empty — add models with scripts/add_model.py after "START".
-llm_models: []
+# Live: Spider QWEN (Xkiro pool) + Spider GPT (Groq pool).
+llm_models: [qwen, gpt]
 
 # Baseline parameters (applied to every bot of that class)
 baseline_params:

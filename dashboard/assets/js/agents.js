@@ -56,7 +56,8 @@ const Agents = (() => {
     if (!a) {
       a = {
         id,
-        tag: id,
+        /* display tag: llm_qwen / llm_gpt show as qwen / gpt (spiders) */
+        tag: id.startsWith("llm_") ? id.slice(4) : id,
         paletteName: PALETTE_ORDER[state.order.length % PALETTE_ORDER.length],
         viewState: "offline",     // nothing seen yet — honest OFFLINE (§16)
         viewNote: "",
@@ -149,6 +150,25 @@ const Agents = (() => {
         a.pending = false;
         setView(a, "error", noteFromPayload(p, "llm failed"), TRANSIENT_TTL.error);
         break;
+      /* Quota-Aware key pool (docs/LLM-PROVIDERS.md) — honest waiting
+         states, never raw429 error spam (spec §16 + plan §7) */
+      case "llm.key.failover":
+        if (a.viewState === "think" || a.viewState === "observe") {
+          setView(a, "think",
+                  "key pool: " + String(p.reason || "failover").slice(0, 44));
+        }
+        break;
+      case "llm.quota.waiting":
+        setView(a, "think", "quota: waiting for key reset");
+        break;
+      case "llm.quota.paused":
+        setView(a, "think", "quota paused — resumes on reset");
+        break;
+      case "llm.quota.resumed":
+        setView(a, "observe", "quota resumed");
+        break;
+      case "llm.quota.snapshot":
+        break;   /* Provider & Quota Monitor data — not a spider state */
       case "decision.invalid":
         setView(a, "error", noteFromPayload(p, "invalid decision"),
                 TRANSIENT_TTL.error);
@@ -217,11 +237,15 @@ const Agents = (() => {
   }
 
   async function bootstrap() {
-    /* full journal replay (paged) → latest state without duplicates */
+    /* latest run only: the journal keeps old test runs, but the live
+       spider set is rebuilt per engine run (e.g. qwen + gpt). */
+    const st0 = await fetchJSON("/api/agents/state");
+    const rid = (st0 && st0.run_id) || "";
+    const runQ = rid ? `&run=${encodeURIComponent(rid)}` : "";
     let after = 0;
     for (let page = 0; page < 10; page++) {
       const j = await fetchJSON(
-        `/api/agent-events?after=${after}&limit=5000`);
+        `/api/agent-events?after=${after}&limit=5000${runQ}`);
       if (!j || !j.events || !j.events.length) break;
       for (const e of j.events) applyEvent(e, true);
       after = state.lastEventId;
@@ -256,6 +280,17 @@ const Agents = (() => {
     }
     if (s.pending) {
       for (const a of state.agents.values()) a.pending = !!s.pending[a.id];
+    }
+    /* new engine run (run_id changed) → rebuild the spider set from that
+       run's events; old runs never linger as ghost spiders */
+    if (s.run_id && state.runId && s.run_id !== state.runId) {
+      state.agents.clear();
+      state.order.length = 0;
+      state.lastEventId = 0;
+      state.runId = s.run_id;
+      const j = await fetchJSON(
+        `/api/agent-events?after=0&limit=5000&run=${encodeURIComponent(s.run_id)}`);
+      if (j && j.events) for (const e of j.events) applyEvent(e, true);
     }
   }
 

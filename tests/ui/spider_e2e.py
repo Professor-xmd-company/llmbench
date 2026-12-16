@@ -194,63 +194,12 @@ with sync_playwright() as p:
     after_re = pg.evaluate("Agents.state.lastEventId")
     ok("reconnect keeps cursor monotonic", after_re >= store_max, f"{store_max} -> {after_re}")
 
-    # ------------------------------------------- demo mode (labelled, §14h)
+    # ------------------------------------- demo removed (user directive:
+    # live-only UI — every spider state must come from a real journal event)
     pg.evaluate("location.hash='#/overview'")
     pg.wait_for_timeout(700)
-    pg.evaluate("""() => {
-        window.__demoApply = 0;
-        window.__demoNotes = [];
-        const oa = Agents._apply;
-        Agents._apply = function () {
-            window.__demoApply++;
-            try {
-                const ev = arguments[0];
-                const p = (ev && ev.payload) || {};
-                window.__demoNotes.push(String(p.note || p.reason || p.label || ""));
-            } catch (e) { /* ignore */ }
-            return oa.apply(this, arguments);
-        };
-        return true;
-    }""")
-    demo_cursor0 = pg.evaluate("Agents.state.lastEventId")
-    demo_ok = True
-    if pg.locator("#sp-demo").count() and not pg.is_disabled("#sp-demo"):
-        pg.click("#sp-demo")
-        pg.wait_for_timeout(1300)
-        ok("demo starts and is labelled DEMO",
-           pg.get_attribute("#sp-demo", "aria-pressed") == "true"
-           and "DEMO" in pg.inner_text("#sp-count"),
-           pg.inner_text("#sp-count"))
-        p1 = pg.evaluate("JSON.stringify(Array.from(SpiderLayer.rigs.values())"
-                         ".map(r => [r.rig.position.x, r.rig.position.y]))")
-        pg.wait_for_timeout(2600)
-        p2 = pg.evaluate("JSON.stringify(Array.from(SpiderLayer.rigs.values())"
-                         ".map(r => [r.rig.position.x, r.rig.position.y]))")
-        ok("demo moves the spiders", p1 != p2)
-        sigs = pg.evaluate("Array.from(SpiderLayer.rigs.values())"
-                           ".map(r => r.stateApplied || '')")
-        ok("every demo state carries the demo marker",
-           sigs and all("demo" in s for s in sigs), str(sigs))
-        # Zero-writes: no DEMO-marked payload may ever reach the store.  Under
-        # --live a concurrent benchmark legitimately advances the cursor/counter,
-        # so static equality only applies when the journal is quiet.
-        applied_clean = all("demo" not in n.lower()
-                            for n in pg.evaluate("window.__demoNotes || []"))
-        static_clean = (pg.evaluate("window.__demoApply") == 0
-                        and pg.evaluate("Agents.state.lastEventId") == demo_cursor0)
-        ok("demo writes zero events through the store",
-           applied_clean and (static_clean or LIVE),
-           f"applied={pg.evaluate('window.__demoApply')} live={LIVE}")
-        pg.screenshot(path=f"{OUT}/spider-demo.png")
-        pg.click("#sp-demo")
-        pg.wait_for_timeout(900)
-        ok("demo stops and restores the real count",
-           pg.get_attribute("#sp-demo", "aria-pressed") == "false"
-           and "DEMO" not in pg.inner_text("#sp-count"),
-           pg.inner_text("#sp-count"))
-    else:
-        demo_ok = False
-        ok("demo button available", False, "missing or disabled")
+    ok("demo button is gone (live-only UI)",
+       pg.locator("#sp-demo").count() == 0)
 
     # ------------------------------------------------------ honest emptiness
     ok("no console/page errors during spider run",

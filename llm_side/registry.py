@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
+from llm_side.keypool import KeyPoolProvider, keys_from_env
 from llm_side.provider import (
     AnthropicProvider,
     BrokenLLMProvider,
@@ -125,14 +126,24 @@ def describe_models(path: Optional[str] = None) -> List[Dict[str, Any]]:
         if not isinstance(e, dict):
             continue
         key_env = e.get("key_env")
+        key_envs = e.get("key_envs") or []
+        if isinstance(key_envs, list) and key_envs:
+            present = sum(1 for x in key_envs
+                          if os.environ.get(str(x), "").strip())
+            key_env = str(key_envs[0])
+            key_env_present = present > 0
+            key_pool = f"{present}/{len(key_envs)}"
+        else:
+            key_env_present = bool(key_env and os.environ.get(str(key_env)))
+            key_pool = "1/1" if key_env_present else "0/1"
         out.append({
             "name": e.get("name"),
             "type": e.get("type"),
             "model": e.get("model"),
             "base_url": e.get("base_url"),
             "key_env": key_env,
-            "key_env_present": bool(
-                key_env and os.environ.get(str(key_env))),
+            "key_env_present": key_env_present,
+            "key_pool": key_pool,
             "enabled": str(e.get("enabled", True)).lower()
             in ("true", "1", "yes"),
             "temperature": e.get("temperature"),
@@ -152,9 +163,23 @@ def build_provider(name: str, path: Optional[str] = None) -> LLMProvider:
                          f"(supported: {sorted(SUPPORTED_TYPES)})")
     model = str(e.get("model", name))
     if typ == "openai_compat":
+        base_url = str(e.get("base_url", "https://api.openai.com/v1"))
+        # Quota-aware key pool: `key_envs` lists every env var holding one
+        # key of the pool (rotation + failover — see llm_side/keypool.py).
+        key_envs = e.get("key_envs")
+        if isinstance(key_envs, list) and key_envs:
+            pairs = keys_from_env([str(x) for x in key_envs])
+            if not pairs:
+                raise ValueError(
+                    f"model {name!r}: none of the key_envs are set "
+                    f"({', '.join(str(x) for x in key_envs)})")
+            return KeyPoolProvider(
+                name=name, model=model, base_url=base_url, keys=pairs,
+                max_rpm=e.get("max_rpm"), max_tpm=e.get("max_tpm"),
+            )
         return OpenAICompatProvider(
             name=name, model=model,
-            base_url=str(e.get("base_url", "https://api.openai.com/v1")),
+            base_url=base_url,
             api_key=os.environ.get(str(e.get("key_env", "OPENAI_API_KEY")), ""),
         )
     if typ == "anthropic":

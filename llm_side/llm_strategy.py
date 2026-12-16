@@ -113,6 +113,23 @@ class LLMStrategy(Strategy):
         self._pending_order_day: Optional[int] = None
         self.last_decision: Optional[Dict[str, Any]] = None
         self._sim_day: Optional[int] = None
+        # Quota-aware key pool bridge (docs/LLM-PROVIDERS.md): failover /
+        # waiting / paused / resumed enter the journal under THIS agent so
+        # the spider shows honest waiting states — never raw429 error spam.
+        self._pool_sim_ns: Optional[int] = None
+        if hasattr(self.provider, "set_event_sink"):
+            self.provider.set_event_sink(self._pool_event)
+
+    def _pool_event(self, event_type: str, payload: Dict[str, Any]) -> None:
+        status = {"llm.key.failover": "degraded",
+                  "llm.quota.waiting": "waiting",
+                  "llm.quota.paused": "paused",
+                  "llm.quota.resumed": "resumed"}.get(event_type, "ok")
+        journal.record(
+            agent_id=self.bot_name, event_type=event_type, status=status,
+            iteration=self.iteration, sim_time_ns=self._pool_sim_ns,
+            target_key=f"llm.quota:{self.bot_name}",
+            payload=dict(payload))
 
     # ------------------------------------------------------------------ utils
     def _now_label(self) -> str:
@@ -210,8 +227,10 @@ Respond with ONLY a single JSON object, no prose, exactly these keys:
         Never raises — returns {"_failed": True, "_error": ...} after retries.
         """
         last_err = ""
+        self._pool_sim_ns = sim_ns      # pool events carry this iteration's time
         for attempt in range(1, self.max_retries + 1):
             t0 = time.time()
+            quota_stop = False
             raw = ""
             status = "invalid"
             err = None
@@ -255,12 +274,20 @@ Respond with ONLY a single JSON object, no prose, exactly these keys:
             except LLMError as e:
                 status = "error"
                 err = str(e)
-                journal.record(
-                    agent_id=self.bot_name, event_type="llm.request.failed",
-                    status="error", iteration=self.iteration, attempt=attempt,
-                    sim_time_ns=sim_ns, correlation_id=corr,
-                    target_key=f"llm.streaming:{corr}",
-                    payload={"error": str(e)[:160], "kind": "LLMError"})
+                if not err.startswith("QUOTA_"):
+                    # real failure — record it.  QUOTA_WAITING/PAUSED already
+                    # emitted honest pool events; do NOT double them as errors
+                    # (plan §7: no raw429 error spam in the UI).
+                    journal.record(
+                        agent_id=self.bot_name, event_type="llm.request.failed",
+                        status="error", iteration=self.iteration, attempt=attempt,
+                        sim_time_ns=sim_ns, correlation_id=corr,
+                        target_key=f"llm.streaming:{corr}",
+                        payload={"error": str(e)[:160], "kind": "LLMError"})
+                # QUOTA_WAITING / QUOTA_PAUSED: backoff retries are pointless.
+                # HOLD this iteration (fresh market snapshot next round, so
+                # no decision or order is ever duplicated).
+                quota_stop = err.startswith("QUOTA_")
             except ValueError as e:
                 status = "invalid"
                 err = str(e)
@@ -291,6 +318,8 @@ Respond with ONLY a single JSON object, no prose, exactly these keys:
                     payload={"error": str(err)[:160], "attempt": attempt})
             self._last_llm_wall = time.time()
             self._llm_calls_today += 1
+            if quota_stop:
+                break
             if attempt < self.max_retries:
                 time.sleep(self.backoff_base_s * (2 ** (attempt - 1)))
         return {"_failed": True, "_error": last_err}
@@ -350,6 +379,15 @@ Respond with ONLY a single JSON object, no prose, exactly these keys:
             return
 
         decision = self._call_llm(prompt, sim_ns)
+
+        # Provider & Quota Monitor: one pool snapshot per iteration so the
+        # dashboard always shows fresh key-pool state (never fabricated).
+        if callable(getattr(self.provider, "stats", None)):
+            journal.record(
+                agent_id=self.bot_name, event_type="llm.quota.snapshot",
+                status="ok", iteration=self.iteration, sim_time_ns=sim_ns,
+                target_key=f"llm.quota:{self.bot_name}",
+                payload=self.provider.stats())
 
         if decision.get("_failed"):
             self.db.log(sim_time_ns=sim_ns, bot=self.bot_name,

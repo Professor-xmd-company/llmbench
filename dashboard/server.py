@@ -1161,6 +1161,9 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:  # noqa: BLE001
                     out["gateway_online"] = False
                 return self._json(out)
+            if path == "/api/llm/quota":
+                # Provider & Quota Monitor (docs/LLM-PROVIDERS.md §7)
+                return self._json(_agent_journal.quota_panel())
             if path == "/api/agent-events/stream":
                 return self._sse_agent_events()
             if path.startswith("/api/export/"):

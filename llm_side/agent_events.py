@@ -42,6 +42,8 @@ DEFAULT_DB = os.path.join(ROOT, "data", "db", "agent_events.db")
 EVENT_TYPES = frozenset({
     "iteration.started", "market.snapshot.assigned",
     "llm.request.started", "llm.request.completed", "llm.request.failed",
+    "llm.key.failover", "llm.quota.waiting", "llm.quota.paused",
+    "llm.quota.resumed", "llm.quota.snapshot",
     "decision.invalid", "risk.evaluated",
     "order.submit.started", "order.accepted", "order.rejected",
     "order.partial_fill", "order.filled",
@@ -288,6 +290,48 @@ class AgentJournal:
             self._warn(f"states failed: {e}")
             return {"engine_online": False, "agents": {}, "pending": {},
                     "updated_at": _utc_now_iso()}
+
+    def quota_panel(self) -> Dict[str, Any]:
+        """Provider & Quota Monitor data (docs/LLM-PROVIDERS.md §7).
+
+        Latest llm.quota.snapshot per agent (key-pool stats) + the latest
+        quota STATE event per agent (failover/waiting/paused/resumed).
+        Real journal rows only — never fabricated.
+        """
+        out: Dict[str, Any] = {"pools": {}, "last_events": {},
+                               "updated_at": _utc_now_iso()}
+        try:
+            with self._lock:
+                conn = self._connect()
+                if conn is None:
+                    return out
+                conn.row_factory = sqlite3.Row
+                for row in conn.execute(
+                        "SELECT e.* FROM agent_events e JOIN "
+                        "(SELECT agent_id, MAX(event_id) AS m "
+                        " FROM agent_events WHERE event_type = "
+                        "'llm.quota.snapshot' GROUP BY agent_id) s "
+                        "ON e.event_id = s.m"):
+                    d = self._row_to_dict(row)
+                    out["pools"][d["agent_id"]] = {
+                        "payload": d.get("payload") or {},
+                        "at": d.get("occurred_at"), "run_id": d.get("run_id")}
+                for row in conn.execute(
+                        "SELECT e.* FROM agent_events e JOIN "
+                        "(SELECT agent_id, MAX(event_id) AS m "
+                        " FROM agent_events WHERE event_type IN "
+                        "('llm.key.failover','llm.quota.waiting',"
+                        "'llm.quota.paused','llm.quota.resumed') "
+                        "GROUP BY agent_id) s ON e.event_id = s.m"):
+                    d = self._row_to_dict(row)
+                    out["last_events"][d["agent_id"]] = {
+                        "event_type": d.get("event_type"),
+                        "status": d.get("status"),
+                        "payload": d.get("payload") or {},
+                        "at": d.get("occurred_at")}
+        except Exception as e:  # noqa: BLE001 — monitor must never break
+            self._warn(f"quota_panel failed: {e}")
+        return out
 
 
 # process-wide singleton (server + strategy + runner + broker share it)

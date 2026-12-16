@@ -23,7 +23,7 @@
 
    Hard rules kept: observation only (never navigates; Camera auto-scroll is ON by default
    and only SCROLLS), pointer-events:none, never fabricates activity —
-   Demo is scripted, labelled DEMO and writes nothing to the Agents store.
+   every spider state comes from a real journal event (no scripted demos).
    ========================================================================== */
 "use strict";
 
@@ -43,6 +43,7 @@
   /* target_key prefix → owning page (spec §8 cross-page map) */
   const KEY_PAGE = {
     "bots.agent-card": "bots", "llm.streaming": "bots", "llm.tokens": "bots",
+    "llm.quota": "bots",
     "market.candles": "markets", "risk-meter": "risk",
     "orders.ticket": "orders", "orders.fills": "orders",
     "decisions.decision-row": "decisions", "portfolio.equity": "portfolio",
@@ -443,59 +444,6 @@
     return rec;
   }
 
-  /* ------------------------------------------------------------ demo mode
-     Scripted + clearly labelled.  Never touches the Agents store.  Now it
-     drives the SAME page-aware choreography as live events, on every page. */
-  const Demo = { on: false, timers: new Map() };
-  const DEMO_STEPS = [
-    { view: "observe", note: "demo · reading market", hold: 3.4 },
-    { view: "think", note: "demo · thinking…", hold: 3.2 },
-    { view: "risk", note: "demo · risk check", hold: 2.6 },
-    { view: "buy", note: "demo · BUY signal", hold: 2.6 },
-    { view: "fill", note: "demo · filled", hold: 2.6 },
-    { view: "observe", note: "demo · crawling page", hold: 3.2 },
-    { view: "think", note: "demo · re-evaluating", hold: 2.8 },
-    { view: "sell", note: "demo · SELL signal", hold: 2.6 },
-    { view: "fill", note: "demo · filled", hold: 2.4 },
-    { view: "error", note: "demo · rejected", hold: 2.4 },
-  ];
-  function demoStepFor(id, now) {
-    let st = Demo.timers.get(id);
-    if (!st) {
-      const rr = Layer.rigs.get(id);
-      st = { i: ((rr ? rr.slotIdx : hash(id)) % 2) * 5, t: now };   // two agents → different phases
-      Demo.timers.set(id, st);
-    }
-    let step = DEMO_STEPS[st.i % DEMO_STEPS.length];
-    if (now - st.t >= step.hold * 1000) {
-      st.i = (st.i + 1) % DEMO_STEPS.length;
-      st.t = now;
-      step = DEMO_STEPS[st.i];
-    }
-    return step;
-  }
-  function setDemo(on) {
-    Demo.on = on;
-    Demo.timers.clear();
-    const el = document.getElementById("spider-controls");
-    const btn = document.getElementById("sp-demo");
-    const count = document.getElementById("sp-count");
-    if (el) el.classList.toggle("is-demo", on);
-    if (count) {
-      if (on) count.textContent = "DEMO — scripted, not live events";
-      else {
-        const list = Agents.list();
-        const online = list.filter((a) => Agents.viewOf(a) !== "offline").length;
-        count.textContent = list.length ? `${online}/${list.length} agent${list.length > 1 ? "s" : ""}` : "no agents";
-      }
-    }
-    if (btn) {
-      btn.setAttribute("aria-pressed", String(on));
-      btn.textContent = on ? "Stop demo" : "Demo";
-    }
-    for (const rec of Layer.rigs.values()) { rec.stateApplied = ""; rec.planSig = ""; }
-  }
-
   function slotOffset(agentId, key) {
     const ids = [];
     for (const [id, rec] of Layer.rigs) if (rec.wantKey === key) ids.push(id);
@@ -526,12 +474,8 @@
   }
 
   function intentFor(a, rec) {
-    if (Demo.on) {
-      const s = demoStepFor(a.id, Date.now());
-      return { view: s.view, key: null, note: s.note, demo: true };
-    }
     const view = Agents.viewOf(a);
-    return { view, key: a.targetKey, note: a.viewNote || "", demo: false };
+    return { view, key: a.targetKey, note: a.viewNote || "" };
   }
 
   function think(a, rec, dt, now) {
@@ -543,7 +487,7 @@
     let sig;
     if (it.view === "offline") sig = "home";
     else {
-      const exact = it.key && !it.demo && findExact(it.key) ? it.key : "";
+      const exact = it.key && findExact(it.key) ? it.key : "";
       sig = [page, it.view, exact, rec.slotIdx].join("|");
     }
     if (sig !== rec.planSig && now >= rec.retryAt) {
@@ -616,7 +560,7 @@
     const it = rec.intent || { view: "offline", note: "" };
     const rigState = VIEW_TO_RIG[it.view] || "observe";
     let note = it.note || "";
-    if (!it.demo && it.key && KEY_PAGE[keyBase(it.key)] && KEY_PAGE[keyBase(it.key)] !== currentPage() && it.view !== "offline") {
+    if (it.key && KEY_PAGE[keyBase(it.key)] && KEY_PAGE[keyBase(it.key)] !== currentPage() && it.view !== "offline") {
       note = (note ? note + " " : "") + "→ " + KEY_PAGE[keyBase(it.key)];
     }
     const sig = rigState + "|" + note;
@@ -746,13 +690,6 @@
       Layer.followSuspendedUntil = 0;
       Layer.lastFollowAt = 0;
     });
-    const demoBtn = document.getElementById("sp-demo");
-    if (demoBtn) {
-      demoBtn.addEventListener("click", () => {
-        if (!Demo.on && !Agents.list().length) return;
-        setDemo(!Demo.on);
-      });
-    }
     const suspend = () => {
       if (Layer.follow) Layer.followSuspendedUntil = Date.now() + CFG.followIdleMs;
     };
@@ -762,22 +699,13 @@
     Agents.on((st) => {
       const list = Agents.list();
       const online = list.filter((a) => Agents.viewOf(a) !== "offline").length;
-      if (!Demo.on) {
-        count.textContent = list.length ? `${online}/${list.length} agent${list.length > 1 ? "s" : ""}` : "no agents";
-      }
+      count.textContent = list.length ? `${online}/${list.length} agent${list.length > 1 ? "s" : ""}` : "no agents";
       dot.classList.toggle("on", !!st.gatewayOnline);
       dot.classList.toggle("flow", !!st.engineOnline);
       el.classList.toggle("hide", false);
       el.title = st.gatewayOnline
         ? "Engine online — spiders mirror real backend events"
         : "Engine offline — spiders idle (no fabricated activity)";
-      const db = document.getElementById("sp-demo");
-      if (db) {
-        db.disabled = !list.length && !Demo.on;
-        db.title = list.length
-          ? "Scripted visual demo of spider movement — clearly labelled DEMO, writes no events, engine state unchanged"
-          : "No agents in the event journal yet — nothing to animate";
-      }
     });
   }
 
@@ -801,7 +729,5 @@
   window.SpiderLayer = Layer;
   window.SpiderRegistry = Registry;
   Layer._slotOffset = slotOffset;
-  Layer._setDemo = setDemo;
-  Layer.demo = Demo;
   Layer.PAGE = PAGE;
 })();

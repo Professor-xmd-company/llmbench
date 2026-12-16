@@ -9,6 +9,7 @@ App.page({
     const kpis = h("div", { class: "grid cols-4", id: "ov-kpis" });
     const eqBox = chartBox("tall"), eqLegend = h("div", { class: "legend" });
     const lbHost = h("div"), decHost = h("div"), nowHost = h("div"), noteHost = h("div", { class: "stack" });
+    const quotaHost = h("div");   /* Provider & Quota Monitor (LLM-PROVIDERS.md §7) */
     const eqSeg = U.seg([{ v: false, l: "Equity $" }, { v: true, l: "Return %" }], pct, (v) => { pct = v; LS.set("ov.pct", v); last && paintEq(last); });
     const decSeg = U.seg([{ v: true, l: "Grouped" }, { v: false, l: "Raw" }], grouped, (v) => { grouped = v; LS.set("ov.grouped", v); last && paintDec(last); });
     el.append(
@@ -23,7 +24,12 @@ App.page({
           U.panel("Now", { icon: "pulse", sub: "live context", body: nowHost, flush: true }),
           U.panel("Top 5 ranking", { icon: "trophy", tools: h("a", { class: "pill-link", href: "#/leaderboard" }, "Full ranking →"), body: lbHost, flush: true }))),
       h("div", { class: "mt" },
-        U.panel("Latest LLM decisions", { icon: "message", tools: [decSeg, h("a", { class: "pill-link", href: "#/decisions" }, "Decision log →")], body: decHost, flush: true })));
+        U.panel("Latest LLM decisions", { icon: "message", tools: [decSeg, h("a", { class: "pill-link", href: "#/decisions" }, "Decision log →")], body: decHost, flush: true })),
+      h("div", { class: "mt" },
+        U.panel("Provider & Quota", {
+          icon: "key", sub: "key pools · failover · quota states (live journal)",
+          body: quotaHost,
+        })));
     let eq, px, last = null, lb;
 
     /* ---- verdict strip (GitHub-status pattern: one glance, then drill) ---- */
@@ -191,6 +197,50 @@ App.page({
       decHost.replaceChildren(host, h("div", { class: "panel-f" }, `${groups.length} pattern${groups.length === 1 ? "" : "s"} in the last ${win.length} decisions · repeats collapse until expanded`));
     }
 
+    /* ---- Provider & Quota Monitor: real /api/llm/quota journal data ---- */
+    const paintQuota = async () => {
+      let j = null;
+      try {
+        const r = await fetch("/api/llm/quota", { cache: "no-store" });
+        if (r.ok) j = await r.json();
+      } catch (e) { /* dashboard offline — keep last paint */ }
+      const pools = (j && j.pools) || {};
+      const lastE = (j && j.last_events) || {};
+      const ids = Object.keys(pools).sort();
+      if (!ids.length) {
+        quotaHost.replaceChildren(U.empty(
+          "key", "No key pools reporting",
+          "Snapshots appear once the engine runs with the live LLM registry (qwen + gpt)."));
+        return;
+      }
+      const stateChip = (st) => h("span", {
+        class: "chip " + (st === "available" ? "ok"
+          : st === "cooldown" || st === "daily_exhausted" ? "warn" : "bad"),
+      }, st.replace("_", " "));
+      quotaHost.replaceChildren(h("div", { class: "list" }, ids.map((id) => {
+        const s = pools[id].payload || {};
+        const ev = lastE[id];
+        const tag = id.startsWith("llm_") ? id.slice(4) : id;
+        const keys = Array.isArray(s.keys) ? s.keys : [];
+        const evTxt = ev
+          ? `${ev.event_type.replace("llm.", "")} · ${String((ev.payload && (ev.payload.reason || ev.payload.pool)) || ev.status || "").slice(0, 46)}`
+          : "all keys available";
+        return h("div", { class: "item" },
+          h("span", { class: "ico" }, icon("key")),
+          h("span", { class: "tx" },
+            h("span", { class: "k" }, h("b", null, tag), " ",
+              h("span", { class: "muted tiny" }, s.model || "")),
+            h("span", { class: "s tiny faint" },
+              `${s.available ?? "?"}/${s.total ?? "?"} available`,
+              s.cooldown ? ` · ${s.cooldown} cooling` : "",
+              s.daily ? ` · ${s.daily} daily exhausted` : "",
+              s.invalid ? ` · ${s.invalid} invalid` : "",
+              " — ", evTxt)),
+          h("span", { class: "go" }, h("span", { class: "tiny" },
+            ...keys.map((k) => stateChip(k.state)))));
+      })));
+    };
+
     ctx.watch(["summary", "equity", "market", "models", "decisions", "alerts", "settings", "fills", "sim", "health"], (D_) => {
       last = D_;
       const sum = D_.summary || {}, rows = D.bots(sum), m = D_.market || {};
@@ -209,6 +259,7 @@ App.page({
         U.kpi({ label: "Active models", value: mod.models ? `${(mod.active || []).length} / ${mod.models.length}` : "—", sub: "paused until START" }));
       paintEq(D_);
       paintDec(D_);
+      paintQuota();
       lbHost.replaceChildren(U.table({ rows: rows.slice(0, 5), sortable: false, compact: true, onRow: (r) => ctx.go("bots/" + encodeURIComponent(r.bot)), empty: U.empty("trophy", "No ranking yet", "Bots appear here after a benchmark run."),
         cols: [{ k: "n", label: "#", render: (r) => h("span", { class: "rank r" + (rows.indexOf(r) + 1) }, String(rows.indexOf(r) + 1)) },
                { k: "bot", label: "Bot", render: (r) => h("b", null, r.bot) },
