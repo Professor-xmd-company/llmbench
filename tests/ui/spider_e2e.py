@@ -55,31 +55,38 @@ with sync_playwright() as p:
 
     # ------------------------------------------------- no fabricated events §16
     # the store may lag the journal by a beat while events stream in — it
-    # must converge to the journal and never exceed it (no invention)
+    # must converge to the journal and never exceed it (no invention).
     # page to the TRUE journal tail (a single limit=5000 call caps at row
-    # ~5000 and would false-fail once the journal grows past it)
-    server_max = pg.evaluate("""(async () => {
-        let after = 0, last = 0;
-        for (let i = 0; i < 60; i++) {
-            const j = await fetch('/api/agent-events?after=' + after + '&limit=5000')
-                .then(r => r.json());
-            if (!j.events || !j.events.length) break;
-            last = j.events[j.events.length - 1].event_id;
-            if (j.events.length < 5000) break;
-            after = last;
-        }
-        return last;
-    })()""")
-    store_max = pg.evaluate("Agents.state.lastEventId")
-    conv = store_max
-    for _ in range(6):
+    # ~5000 and would false-fail once the journal grows past it); read the
+    # store BEFORE the final tail check so a live stream can't race it —
+    # the server only grows, so store_at_T <= tail_after_T is race-free.
+    def journal_tail():
+        return pg.evaluate("""(async () => {
+            let after = 0, last = 0;
+            for (let i = 0; i < 60; i++) {
+                const j = await fetch('/api/agent-events?after=' + after + '&limit=5000')
+                    .then(r => r.json());
+                if (!j.events || !j.events.length) break;
+                last = j.events[j.events.length - 1].event_id;
+                if (j.events.length < 5000) break;
+                after = last;
+            }
+            return last;
+        })()""")
+
+    server_max = journal_tail()
+    conv = pg.evaluate("Agents.state.lastEventId")
+    for _ in range(8):
         if conv >= server_max:
             break
         pg.wait_for_timeout(500)
         conv = pg.evaluate("Agents.state.lastEventId")
+    store_max = pg.evaluate("Agents.state.lastEventId")   # read store first…
+    server_after = journal_tail()                        # …then the tail
     ok("store converges to journal tail, never exceeds (no invented events)",
-       conv == server_max and server_max > 0, f"store={conv} server={server_max}")
-    store_max = conv
+       server_max > 0 and conv >= server_max and store_max <= server_after,
+       f"store={store_max} server_tail(before)={server_max} "
+       f"tail(after)={server_after}")
 
     # -------------------------------------------------- identity & palettes §7
     pals = pg.evaluate("""Array.from(SpiderLayer.rigs.entries()).map(([id, rec]) => ({
