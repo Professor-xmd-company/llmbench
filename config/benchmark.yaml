@@ -6,7 +6,8 @@ mode: shared              # shared | isolated   (switchable; see README)
 seed: 42                  # ABIDES seed; isolated mode gives each market
                           # the SAME seed so markets are identical
 symbol: ABM
-starting_cash_usd: 100000
+starting_cash_usd: 10000     # $10,000 per agent — each agent trades its own
+                              # account and cannot see the other's trades
 interval_s: 60            # decision interval (simulated seconds)
 max_iterations: 20        # default per-run cap (tests override via CLI)
 

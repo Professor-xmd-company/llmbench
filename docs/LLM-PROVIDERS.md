@@ -9,18 +9,22 @@
 
 | Spider | Agent id (journal) | Provider | Model | Key pool (env vars) |
 |--------|--------------------|----------|-------|---------------------|
-| **QWEN** | `llm_qwen` (tag `qwen`) | Xkiro (`https://api.xkiro.com/v1`) | `qwen/qwen3.8-omni-flash:free` | `XKIRO_API_KEY`, `XKIRO_API_KEY_2`, `XKIRO_API_KEY_3` (3) |
-| **GPT** | `llm_gpt` (tag `gpt`) | Groq (`https://api.groq.com/openai/v1`) | `openai/gpt-oss-120b` | `GROQ_API_KEY_1..4` (4) |
+| **QWEN** | `llm_qwen` (tag `qwen`) | Xkiro (`https://api.xkiro.com/v1`) | `qwen/qwen3.8-omni-flash:free` | `XKIRO_API_KEY`, `XKIRO_API_KEY_2` (2, both live) |
+| **GPT** | `llm_gpt` (tag `gpt`) | Groq (`https://api.groq.com/openai/v1`) | `openai/gpt-oss-120b` | `GROQ_API_KEY_1..4` (4, all live) |
+
+**Capital: $10,000 per agent** (`starting_cash_usd: 10000`) — each agent
+trades its OWN account only; the prompt exposes market data, its own cash/
+position/decision history and nothing about the other agent's trades.
 
 Registry entries: `config/models.yaml` (`key_envs:` list ⇒ pool).
 Baselines (`random`, `ma_crossover`, `buy_hold`) still run alongside but
 emit no LLM events, so they never spawn spiders.
 
 **Key test status at ship time (honest):** Groq **4/4 keys → HTTP 200**.
-Xkiro key 1 → **200**; keys 2 & 3 → **401 "Invalid or disabled"** — they
-stay in the pool and are re-tested every 10 minutes, so they rejoin
-automatically once the provider activates them. No key is ever deleted
-because a limit hit.
+Xkiro: the original key 1 was live but keys 2 & 3 returned **401 "Invalid
+or disabled"**; the operator then supplied a **fresh pair — both verified
+HTTP 200** — which replaced the old set (`key_envs` = 2 keys). No key is
+ever deleted because a limit hit; auth failures re-test every 10 minutes.
 
 ## 2. Architecture: Quota-Aware Provider & Key Manager
 

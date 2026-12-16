@@ -29,7 +29,7 @@
 # ---------------------------------------------------------------------------
 
 # Active models (live trading — keys live in .env, NEVER here, never git):
-#   qwen -> Spider QWEN  · Xkiro pool  (XKIRO_API_KEY, _2, _3)
+#   qwen -> Spider QWEN  · Xkiro pool  (XKIRO_API_KEY, XKIRO_API_KEY_2)
 #   gpt  -> Spider GPT   · Groq pool   (GROQ_API_KEY_1..4)
 # Quota-aware failover: llm_side/keypool.py  · plan: docs/LLM-PROVIDERS.md
 models:
@@ -37,7 +37,7 @@ models:
     type: openai_compat
     model: qwen/qwen3.8-omni-flash:free
     base_url: https://api.xkiro.com/v1
-    key_envs: [XKIRO_API_KEY, XKIRO_API_KEY_2, XKIRO_API_KEY_3]
+    key_envs: [XKIRO_API_KEY, XKIRO_API_KEY_2]
     temperature: 0.0
     max_tokens: 512
     timeout_s: 30
