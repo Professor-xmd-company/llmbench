@@ -1286,6 +1286,14 @@ def _autostart_status() -> dict:
                 tail = f.readlines()[-40:]
         except Exception:                   # noqa: BLE001
             pass
+    eng_tail = []
+    eng_log = os.path.join(ROOT, "data", "engine_render.log")
+    if os.path.exists(eng_log):
+        try:
+            with open(eng_log, errors="replace") as f:
+                eng_tail = f.readlines()[-40:]
+        except Exception:                   # noqa: BLE001
+            pass
     return {
         "render": bool(os.environ.get("RENDER")),
         "engine_pid": pid,
@@ -1295,6 +1303,7 @@ def _autostart_status() -> dict:
         "abides_venv": os.path.exists(
             os.path.join(ROOT, ".venv-abides", "bin", "python")),
         "log_tail": [ln.rstrip() for ln in tail],
+        "engine_log_tail": [ln.rstrip() for ln in eng_tail],
     }
 
 
