@@ -1294,6 +1294,16 @@ def _autostart_status() -> dict:
                 eng_tail = f.readlines()[-40:]
         except Exception:                   # noqa: BLE001
             pass
+    gw_tail = []
+    try:
+        import glob as _glob
+        gws = sorted(_glob.glob(os.path.join(ROOT, "data", "gateway_*.log")),
+                     key=os.path.getmtime)
+        if gws:
+            with open(gws[-1], errors="replace") as f:
+                gw_tail = f.readlines()[-40:]
+    except Exception:                       # noqa: BLE001
+        pass
     return {
         "render": bool(os.environ.get("RENDER")),
         "engine_pid": pid,
@@ -1304,6 +1314,7 @@ def _autostart_status() -> dict:
             os.path.join(ROOT, ".venv-abides", "bin", "python")),
         "log_tail": [ln.rstrip() for ln in tail],
         "engine_log_tail": [ln.rstrip() for ln in eng_tail],
+        "gateway_log_tail": [ln.rstrip() for ln in gw_tail],
     }
 
 

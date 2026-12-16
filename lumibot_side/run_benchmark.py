@@ -104,7 +104,9 @@ def start_gateway(port: int, tag: str) -> subprocess.Popen:
         except Exception:
             pass
         if proc.poll() is not None:
-            raise RuntimeError(f"gateway :{port} exited during startup")
+            raise RuntimeError(
+                f"gateway :{port} exited during startup "
+                f"(code={proc.returncode})")
         time.sleep(0.5)
     proc.terminate()
     raise RuntimeError(f"gateway :{port} did not become healthy")
