@@ -1215,7 +1215,10 @@ def _ensure_engine_env():
         return bots_py, abides_py
     import shutil as _shutil
 
-    env = dict(os.environ, UV_NO_CACHE="1")
+    # Render ships uv with Python downloads disabled (system interpreter
+    # only) — but we need BOTH py3.9 (ABIDES) and py3.13 (lumibot), so
+    # allow uv's managed downloads for these venv creations.
+    env = dict(os.environ, UV_NO_CACHE="1", UV_PYTHON_DOWNLOADS="always")
 
     def run(cmd):
         _as_log("$ " + " ".join(str(c) for c in cmd))
