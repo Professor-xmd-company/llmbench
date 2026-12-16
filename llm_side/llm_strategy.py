@@ -294,13 +294,20 @@ Respond with ONLY a single JSON object, no prose, exactly these keys:
                 err = str(e)
             latency = (time.time() - t0) * 1000
             last_err = err or "unknown"
-            row_id = self.db.log(
-                sim_time_ns=sim_ns, bot=self.bot_name, iteration=self.iteration,
-                attempt=attempt, provider=self.provider.name,
-                model=self.provider.model, prompt_chars=len(prompt),
-                raw_response=(raw or "")[:8000], status=status,
-                error=last_err, latency_ms=round(latency, 1),
-            )
+            # QUOTA_* stops never reached the provider — no attempt row
+            # (the caller logs the honest hold below) and no daily-call
+            # budget burned; logging them as 'error' was the repeating
+            # self-generated error spam the operator banned (plan §7).
+            row_id = None
+            if not quota_stop:
+                row_id = self.db.log(
+                    sim_time_ns=sim_ns, bot=self.bot_name,
+                    iteration=self.iteration,
+                    attempt=attempt, provider=self.provider.name,
+                    model=self.provider.model, prompt_chars=len(prompt),
+                    raw_response=(raw or "")[:8000], status=status,
+                    error=last_err, latency_ms=round(latency, 1),
+                )
             if status == "invalid":
                 # the provider call itself completed; the decision was not
                 # conforming — request completion precedes decision.invalid
@@ -318,7 +325,8 @@ Respond with ONLY a single JSON object, no prose, exactly these keys:
                     target_key=f"decisions.decision-row:{row_id}",
                     payload={"error": str(err)[:160], "attempt": attempt})
             self._last_llm_wall = time.time()
-            self._llm_calls_today += 1
+            if not quota_stop:      # no provider call was made
+                self._llm_calls_today += 1
             if quota_stop:
                 break
             if attempt < self.max_retries:
