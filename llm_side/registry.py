@@ -176,6 +176,8 @@ def build_provider(name: str, path: Optional[str] = None) -> LLMProvider:
             return KeyPoolProvider(
                 name=name, model=model, base_url=base_url, keys=pairs,
                 max_rpm=e.get("max_rpm"), max_tpm=e.get("max_tpm"),
+                max_tokens=e.get("max_tokens"),
+                temperature=e.get("temperature"),
             )
         return OpenAICompatProvider(
             name=name, model=model,

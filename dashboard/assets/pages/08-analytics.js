@@ -17,7 +17,7 @@ App.page({
     let cum = null, charts = {};
     ctx.watch(["summary", "equity", "market", "fills", "decisions"], (R) => {
       const rows = D.botRows(R.summary, R.equity).filter((r) => r.m);
-      setKids(notes, D.recordedNote(R.summary));
+      setKids(notes, D.live(R.market) ? null : D.recordedNote(R.summary));
       const best = rows.slice().sort((a, b) => (b.m.ret ?? -1e9) - (a.m.ret ?? -1e9))[0], worstDD = rows.slice().sort((a, b) => (b.m.maxDD ?? 0) - (a.m.maxDD ?? 0))[0];
       const shs = rows.filter((r) => r.m.sharpe !== null), bestSh = shs.sort((a, b) => b.m.sharpe - a.m.sharpe)[0];
       setKids(kp, U.kpi({ label: "Best return", value: best ? F.pct(best.m.ret) : "—", cls: best ? F.cls(best.m.ret) : "", sub: best ? best.bot : "no data" }), U.kpi({ label: "Deepest drawdown", value: worstDD && worstDD.m.maxDD !== null ? worstDD.m.maxDD.toFixed(2) + "%" : "—", cls: "down", sub: worstDD ? worstDD.bot : "no data" }), U.kpi({ label: "Best Sharpe (step)", value: bestSh ? bestSh.m.sharpe.toFixed(2) : "N/A", sub: bestSh ? bestSh.bot : "needs ≥ 8 steps" }), U.kpi({ label: "Bots analysed", value: String(rows.length), sub: rows.length ? rows[0].m.n + " equity steps each" : "" }));

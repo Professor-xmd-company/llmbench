@@ -46,7 +46,7 @@ App.page({
         return;
       }
       const rows = D.botRows(R_.summary, R_.equity), cfg = (R_.summary || {}).config;
-      setKids(notes, D.recordedNote(R_.summary));
+      setKids(notes, D.live(R_.market) ? null : D.recordedNote(R_.summary));
       const na = (v, f) => v === null || v === undefined ? h("span", { class: "faint" }, "N/A") : f(v);
       host.replaceChildren(U.table({ rows, sortKey: "rank", sortDir: 1, onRow: (r) => ctx.go("bots/" + encodeURIComponent(r.bot)), empty: U.empty("trophy", "No ranking yet", "Run the benchmark and bots will be ranked here."), cols: [
         { k: "rank", label: "#", render: (r) => h("span", { class: "rank r" + r.rank }, String(r.rank)) }, { k: "bot", label: "Bot", render: (r) => h("b", null, r.bot) }, { k: "type", label: "Type" },
@@ -63,7 +63,7 @@ App.page({
       if (!items.length) { barBox.replaceChildren(U.empty("bars", "Nothing to compare", metric === "sharpe" ? "Sharpe needs at least 8 equity steps." : "No data.")); bc = null; } else if (!bc || !barBox.querySelector("canvas")) bc = Charts.bars(barBox, bcfg); else bc.update(bcfg);
       fair.replaceChildren(cfg ? U.kv([["Mode", cfg.mode || "—"], ["Symbol", cfg.symbol || "—"], ["Starting cash", F.usd(cfg.starting_cash_usd, 0)], ["Seed", cfg.seed ?? "—"], ["Decision interval", cfg.interval_s ? cfg.interval_s + " s (sim)" : "—"]]) : U.empty("shield", "No run config", "Fairness settings are recorded with each run."), h("p", { class: "tiny faint", style: { marginTop: "10px" } }, "* Sharpe is per-step, not annualised. Ranking is by final equity."));
     }
-    ctx.watch(["summary", "equity"], (R) => { R_ = R; paint(); });
+    ctx.watch(["summary", "equity", "market"], (R) => { R_ = R; paint(); });
     loadRuns();
   },
 });

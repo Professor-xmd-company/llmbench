@@ -105,6 +105,7 @@ class LLMStrategy(Strategy):
 
         self.iteration: int = 0
         self._last_llm_wall: float = 0.0
+        self._last_rl_log: float = 0.0
         self._llm_calls_today: int = 0
         self._orders_today: int = 0
         self._realized_pnl_today: float = 0.0
@@ -370,12 +371,19 @@ Respond with ONLY a single JSON object, no prose, exactly these keys:
 
         # ---- rate limit (does not consume an LLM call) ----
         if not self._rate_limit_ok():
-            self.db.log(sim_time_ns=sim_ns, bot=self.bot_name,
-                        iteration=self.iteration, attempt=0,
-                        provider=self.provider.name, model=self.provider.model,
-                        prompt_chars=len(prompt), status="rate_limited")
-            self._remember({"iteration": self.iteration, "action": "hold",
-                            "quantity": 0, "outcome": "rate_limited"})
+            # throttle: one rate_limited row per minute per bot — the gate
+            # fires every fast iteration and used to flood decisions.db with
+            # identical self-generated rows (operator: no duplicate spam),
+            # which also pushed real decisions out of the prompt history
+            if time.time() - getattr(self, "_last_rl_log", 0.0) >= 60.0:
+                self._last_rl_log = time.time()
+                self.db.log(sim_time_ns=sim_ns, bot=self.bot_name,
+                            iteration=self.iteration, attempt=0,
+                            provider=self.provider.name,
+                            model=self.provider.model,
+                            prompt_chars=len(prompt), status="rate_limited")
+                self._remember({"iteration": self.iteration, "action": "hold",
+                                "quantity": 0, "outcome": "rate_limited"})
             return
 
         decision = self._call_llm(prompt, sim_ns)

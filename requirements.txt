@@ -1,1 +1,7 @@
+# Base image deps — dashboard server only (Render build command).
+# The trading engine venvs are created by the build command:
+#   .venv-abides → docker/requirements-abides.txt + ABIDES (--no-deps)
+#   .venv-bots   → lumibot + minimal engine deps
 pyyaml>=6.0
+requests>=2.31
+tzdata>=2024.1

@@ -667,8 +667,17 @@
 
   /* ------------------------------------------------------------ controls */
   function buildControls() {
+    /* camera suspends while the user scrolls/touches — registered FIRST so
+       it keeps working even though the Pause/Follow card was removed
+       (operator directive: no visible spider controls) */
+    const suspend = () => {
+      if (Layer.follow) Layer.followSuspendedUntil = Date.now() + CFG.followIdleMs;
+    };
+    for (const ev of ["wheel", "touchstart", "keydown", "pointerdown"]) {
+      window.addEventListener(ev, suspend, { passive: true });
+    }
     const el = document.getElementById("spider-controls");
-    if (!el) return;
+    if (!el) return;                    /* card removed — camera keeps defaults */
     const pauseBtn = document.getElementById("sp-pause");
     const followBtn = document.getElementById("sp-follow");
     const count = document.getElementById("sp-count");
@@ -690,16 +699,10 @@
       Layer.followSuspendedUntil = 0;
       Layer.lastFollowAt = 0;
     });
-    const suspend = () => {
-      if (Layer.follow) Layer.followSuspendedUntil = Date.now() + CFG.followIdleMs;
-    };
-    for (const ev of ["wheel", "touchstart", "keydown", "pointerdown"]) {
-      window.addEventListener(ev, suspend, { passive: true });
-    }
     Agents.on((st) => {
       const list = Agents.list();
       const online = list.filter((a) => Agents.viewOf(a) !== "offline").length;
-      count.textContent = list.length ? `${online}/${list.length} agent${list.length > 1 ? "s" : ""}` : "no agents";
+      if (count) count.textContent = list.length ? `${online}/${list.length} agent${list.length > 1 ? "s" : ""}` : "no agents";
       dot.classList.toggle("on", !!st.gatewayOnline);
       dot.classList.toggle("flow", !!st.engineOnline);
       el.classList.toggle("hide", false);

@@ -10,7 +10,8 @@ while a benchmark test (e.g. run_llm_test.py) is producing events.
 Covers (§19): distinct persistent spiders · own-events-only identity ·
 state mapping (THINKING/BUY/SELL/OFFLINE) · cross-page targets without
 forced navigation · scroll/resize safety · reconnect without duplicates ·
-no fabricated events · controls (Pause/Follow=camera default ON).
+no fabricated events · no visible spider controls (Pause/Follow card
+removed by operator; camera auto-follow runs with defaults ON).
 """
 import json
 import os
@@ -42,7 +43,8 @@ with sync_playwright() as p:
 
     # ---------------------------------------------------------- overlay §14
     ok("overlay canvas present", pg.locator("#spider-overlay").count() == 1)
-    ok("controls present", pg.locator("#spider-controls").count() == 1)
+    ok("control card removed (operator directive)",
+       pg.locator("#spider-controls").count() == 0)
     vis = pg.evaluate("getComputedStyle(document.querySelector('#spider-overlay')).pointerEvents")
     ok("canvas never intercepts input (pointer-events:none)", vis == "none", vis)
 
@@ -54,8 +56,20 @@ with sync_playwright() as p:
     # ------------------------------------------------- no fabricated events §16
     # the store may lag the journal by a beat while events stream in — it
     # must converge to the journal and never exceed it (no invention)
-    server_max = pg.evaluate("""fetch('/api/agent-events?after=0&limit=5000')
-        .then(r => r.json()).then(j => j.events.length ? j.events[j.events.length-1].event_id : 0)""")
+    # page to the TRUE journal tail (a single limit=5000 call caps at row
+    # ~5000 and would false-fail once the journal grows past it)
+    server_max = pg.evaluate("""(async () => {
+        let after = 0, last = 0;
+        for (let i = 0; i < 60; i++) {
+            const j = await fetch('/api/agent-events?after=' + after + '&limit=5000')
+                .then(r => r.json());
+            if (!j.events || !j.events.length) break;
+            last = j.events[j.events.length - 1].event_id;
+            if (j.events.length < 5000) break;
+            after = last;
+        }
+        return last;
+    })()""")
     store_max = pg.evaluate("Agents.state.lastEventId")
     conv = store_max
     for _ in range(6):
@@ -87,14 +101,15 @@ with sync_playwright() as p:
     ok("stopped agents render OFFLINE (not fake-active)",
        all(x["v"] == "offline" for x in stopped), json.dumps(stopped))
 
-    # Follow = camera auto-scroll — their design: ON by default
-    ok("Follow (camera) default ON", pg.get_attribute("#sp-follow", "aria-pressed") == "true")
-    pg.click("#sp-pause"); pg.wait_for_timeout(300)
+    # control card removed — camera + pause verified through the internal API
+    ok("camera follow default ON", pg.evaluate("SpiderLayer.follow") is True)
+    ok("not paused by default", pg.evaluate("SpiderLayer.paused") is False)
+    pg.evaluate("SpiderLayer.paused = true"); pg.wait_for_timeout(300)
     t1 = pg.evaluate("Array.from(SpiderLayer.rigs.values()).map(r => r.rig.time)")
     pg.wait_for_timeout(700)
     t2 = pg.evaluate("Array.from(SpiderLayer.rigs.values()).map(r => r.rig.time)")
     ok("Pause freezes visualization", t1 == t2, f"{t1} vs {t2}")
-    pg.click("#sp-pause"); pg.wait_for_timeout(300)
+    pg.evaluate("SpiderLayer.paused = false"); pg.wait_for_timeout(300)
     t3 = pg.evaluate("Array.from(SpiderLayer.rigs.values()).map(r => r.rig.time)")
     pg.wait_for_timeout(500)
     t4 = pg.evaluate("Array.from(SpiderLayer.rigs.values()).map(r => r.rig.time)")
@@ -215,9 +230,9 @@ with sync_playwright() as p:
     pg2.on("pageerror", lambda e: errs2.append(str(e)))
     pg2.goto(BASE + "/#/overview")
     pg2.wait_for_timeout(2500)
-    ok("phone: overlay + controls visible",
+    ok("phone: overlay visible, control card removed",
        pg2.locator("#spider-overlay").count() == 1
-       and pg2.locator("#spider-controls").is_visible())
+       and pg2.locator("#spider-controls").count() == 0)
     n2 = pg2.evaluate("SpiderLayer.rigs.size")
     ok("phone: rigs bootstrapped", n2 == n_agents, f"{n2}")
     cw2 = pg2.evaluate("document.querySelector('#spider-overlay').clientWidth")

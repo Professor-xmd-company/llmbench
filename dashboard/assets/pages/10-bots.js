@@ -14,10 +14,13 @@ App.page({
       sw.disabled = false;
     }
     let decStore = null, statusOf = {};
-    ctx.watch(["models", "summary", "equity", "settings", "state", "decisions"], (R) => {
+    ctx.watch(["models", "summary", "equity", "settings", "state", "decisions", "market"], (R) => {
       if (roster.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
       const md = R.models || {}, models = md.models || [];
-      setKids(notes, md.error ? U.note("bad", h("b", null, "Registry unavailable. "), md.error, md.hint ? " — " + md.hint : "") : null, U.note("crim", h("b", null, "Benchmark paused. "), "No LLM calls are made from this dashboard. Enabling a model only adds it to the next run you start from the command line."));
+      /* "Benchmark paused" only when the engine is actually down — never
+         while live trading is running (operator directive) */
+      setKids(notes, md.error ? U.note("bad", h("b", null, "Registry unavailable. "), md.error, md.hint ? " — " + md.hint : "") : null,
+        D.live(R.market) ? null : U.note("crim", h("b", null, "Benchmark paused. "), "No LLM calls are made from this dashboard. Enabling a model only adds it to the next run you start from the command line."));
       roster.replaceChildren(models.length ? U.table({ rows: models, sortable: false, cols: [{ k: "name", label: "Model name", render: (r) => h("b", null, r.name) }, { k: "type", label: "Provider type" }, { k: "model", label: "Model id", cls: "mono" }, { k: "key", label: "API key", render: (r) => r.type === "mock" ? U.chip("not needed", "") : U.chip(r.key_env_present ? "found in .env" : "missing", r.key_env_present ? "ok" : "warn") }, { k: "temperature", label: "Temp", num: true }, { k: "max_tokens", label: "Max tokens", num: true }, { k: "enabled", label: "Enabled", render: (r) => { const sw = U.sw(r.enabled, (v, e) => toggle(r, v, e.target), { label: "Enable " + r.name }); return sw; } }] }).el
         : U.empty("cpu", "No LLM models registered", "The roster ships empty on purpose. Add one with the command below, put its key in .env, then enable it here.", h("div", { style: { width: "100%", maxWidth: "620px", textAlign: "left" } }, U.copyBlock("python scripts/add_model.py --name my-model --type openai_compat \\\n    --model <model-id> --key-env MY_API_KEY", "Command"), h("p", { class: "tiny faint", style: { marginTop: "8px", textAlign: "center" } }, "The key itself never goes in the registry — only the name of the environment variable."))));
 

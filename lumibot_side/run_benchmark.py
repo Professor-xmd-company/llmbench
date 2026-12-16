@@ -56,7 +56,23 @@ from gateway_client import GatewayClient              # noqa: E402
 from llm_side.llm_strategy import LLMStrategy         # noqa: E402
 from llm_side.registry import active_models, build_provider  # noqa: E402
 
-GATEWAY_PY = "/home/user/.venvs/abides/bin/python"
+def _abides_python() -> str:
+    """Interpreter for the ABIDES gateway subprocess.
+
+    Priority: explicit env → native dev venv → repo-local build venv
+    (Render build creates .venv-abides) → current interpreter.
+    """
+    env = os.environ.get("LLMBENCH_GATEWAY_PY")
+    if env:
+        return env
+    for cand in ("/home/user/.venvs/abides/bin/python",
+                 os.path.join(ROOT, ".venv-abides", "bin", "python")):
+        if os.path.exists(cand):
+            return cand
+    return sys.executable
+
+
+GATEWAY_PY = _abides_python()
 GATEWAY_SCRIPT = os.path.join(ROOT, "abides_side", "run_gateway.py")
 RESULTS = os.path.join(ROOT, "data", "results")
 BASE_PORT = 8711
@@ -119,6 +135,11 @@ def build_bots(cfg: Dict[str, Any], client: GatewayClient,
                 "symbol": p["symbol"],
                 "interval_s": p["interval_s"],
             }
+            # completion budget/timeout come from config/models.yaml
+            mcfg = next((m for m in active_models()
+                         if m.get("name") == p["provider"].name), {}) or {}
+            if mcfg.get("timeout_s"):
+                p["llm_timeout_s"] = float(mcfg["timeout_s"])
         strat = cls(broker=broker, data_source=ds, name=bot_name,
                     parameters=p)
         stacks.append({"strategy": strat, "broker": broker, "ds": ds,

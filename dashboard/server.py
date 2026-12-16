@@ -1185,11 +1185,100 @@ class Handler(BaseHTTPRequestHandler):
                        "application/json")
 
 
+def _ensure_engine_env():
+    """Create the two engine venvs if missing (Render build command is
+    fixed, so the server self-bootstraps with uv on first boot).
+
+    Returns (bots_python, abides_python).  Cached in the instance FS —
+    rebuilt after deploys/sleep-wakes (~2-4 min, site serves meanwhile).
+    """
+    bots_py = os.path.join(ROOT, ".venv-bots", "bin", "python")
+    abides_py = os.path.join(ROOT, ".venv-abides", "bin", "python")
+    if os.path.exists(bots_py) and os.path.exists(abides_py):
+        return bots_py, abides_py
+    import shutil as _shutil
+
+    def run(cmd):
+        print("[autostart] $", " ".join(str(c) for c in cmd), flush=True)
+        return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+
+    run([sys.executable, "-m", "pip", "install", "--quiet",
+         "--disable-pip-version-check", "uv"])
+    uv = _shutil.which("uv") or os.path.join(
+        os.path.dirname(sys.executable), "uv")
+    if not os.path.exists(abides_py):
+        run([uv, "venv", "--python", "3.9", ".venv-abides"])
+        run([uv, "pip", "install", "--python", abides_py,
+             "-r", "docker/requirements-abides.txt"])
+        src = os.path.join(ROOT, "data", ".abides-src")
+        if not os.path.exists(src):
+            run(["git", "clone", "--depth", "1",
+                 "https://github.com/jpmorganchase/abides-jpmc-public.git",
+                 src])
+        run([uv, "pip", "install", "--python", abides_py, "--no-deps",
+             "-e", os.path.join(src, "abides-core"),
+             "-e", os.path.join(src, "abides-markets")])
+    if not os.path.exists(bots_py):
+        run([uv, "venv", "--python", "3.13", ".venv-bots"])
+        run([uv, "pip", "install", "--python", bots_py,
+             "lumibot==4.6.125", "requests", "pyyaml", "tzdata"])
+    return bots_py, abides_py
+
+
+def _spawn_engine() -> None:
+    """Run the trading engine alongside the dashboard (Render build).
+
+    On Render (RENDER env set by the platform) the start command is just
+    `python dashboard/server.py` — so the server spawns the engine loop
+    itself: gateway + qwen + gpt trading continuously.  Opt out with
+    LLMBENCH_NO_ENGINE=1.  Local dev never autostarts (RENDER unset).
+    """
+    if os.environ.get("LLMBENCH_NO_ENGINE") == "1":
+        return
+    marker = os.path.join(ROOT, "data", "engine_render.pid")
+    try:                                    # already running?
+        if os.path.exists(marker):
+            os.kill(int(open(marker).read().strip()), 0)
+            print("[autostart] trading engine already running", flush=True)
+            return
+    except Exception:                       # noqa: BLE001 — stale marker
+        pass
+    bots_py, abides_py = _ensure_engine_env()
+    if not os.path.exists(bots_py):
+        print("[autostart] engine venv missing after bootstrap — giving up",
+              flush=True)
+        return
+    iters = str(int(os.environ.get("LLMBENCH_ENGINE_ITERS", "10000")))
+    cmd = ("while true; do '" + bots_py + "' -u lumibot_side/run_benchmark.py "
+           "--mode shared --iterations " + iters +
+           " >> data/engine_render.log 2>&1; "
+           "echo '[engine] run exited — restarting in 5s' "
+           ">> data/engine_render.log; sleep 5; done")
+    child_env = dict(os.environ, LLMBENCH_GATEWAY_PY=abides_py)
+    p = subprocess.Popen(["bash", "-c", cmd], cwd=ROOT, env=child_env,
+                         start_new_session=True,
+                         stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+    try:
+        os.makedirs(os.path.join(ROOT, "data"), exist_ok=True)
+        with open(marker, "w") as f:
+            f.write(str(p.pid))
+    except Exception:                       # noqa: BLE001 — marker optional
+        pass
+    print(f"[autostart] trading engine spawned (pid {p.pid}, "
+          f"python={bots_py})", flush=True)
+
+
 def main() -> int:
     threading.Thread(target=_snapshot_loop, daemon=True,
                      name="snap-sampler").start()
     threading.Thread(target=_runs_loop, daemon=True,
                      name="runs-archiver").start()
+    if os.environ.get("RENDER") or os.environ.get("LLMBENCH_AUTOSTART") == "1":
+        # background: the site must serve while venvs bootstrap (~2-4 min
+        # on a fresh instance)
+        threading.Thread(target=_spawn_engine, daemon=True,
+                         name="engine-autostart").start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"dashboard listening on 0.0.0.0:{PORT} "
           f"(gateway={GATEWAY_URL})", flush=True)

@@ -78,7 +78,9 @@ class KeyPoolProvider(LLMProvider):
     def __init__(self, name: str, model: str, base_url: str,
                  keys: List[Tuple[str, str]],
                  max_rpm: Optional[int] = None,
-                 max_tpm: Optional[int] = None):
+                 max_tpm: Optional[int] = None,
+                 max_tokens: Optional[int] = None,
+                 temperature: Optional[float] = None):
         """keys: list of (env_var_name, key_value) — env names for labels."""
         super().__init__(name, model)
         self.base_url = str(base_url).rstrip("/")
@@ -87,6 +89,11 @@ class KeyPoolProvider(LLMProvider):
             raise LLMError(f"key pool {name!r}: no keys provided")
         self.max_rpm = int(max_rpm) if max_rpm else None
         self.max_tpm = int(max_tpm) if max_tpm else None
+        # completion budget from config/models.yaml — reasoning models
+        # (gpt-oss) burn the whole default512 on thinking and return an
+        # EMPTY content, which parsed as an invalid decision
+        self.max_tokens = int(max_tokens) if max_tokens else 512
+        self.temperature = float(temperature or 0.0)
         self._sink: Optional[EventSink] = None
         self._lock = threading.Lock()
         self._last_wait_emit = 0.0
@@ -216,8 +223,12 @@ class KeyPoolProvider(LLMProvider):
         k.last_status = r.status_code
         raise _HTTPError(r.status_code, r.text[:400], r)
 
-    def complete(self, prompt: str, *, max_tokens: int = 512,
-                 temperature: float = 0.0, timeout: float = 30.0) -> str:
+    def complete(self, prompt: str, *, max_tokens: Optional[int] = None,
+                 temperature: Optional[float] = None,
+                 timeout: float = 30.0) -> str:
+        max_tokens = self.max_tokens if max_tokens is None else int(max_tokens)
+        temperature = (self.temperature
+                       if temperature is None else float(temperature))
         deadline = time.time() + max(5.0, timeout)
         tried: set = set()
         while time.time() < deadline:

@@ -248,7 +248,11 @@ App.page({
       const tot = rows.reduce((a, r) => a + (r.equity || 0), 0), start = rows.reduce((a, r) => a + (r.start_equity || 0), 0);
       const best = rows.slice().sort((a, b) => (D.retPct(b) ?? -1e9) - (D.retPct(a) ?? -1e9))[0];
       const okRate = ds.total ? ((ds.by_status.ok || 0) + (ds.by_status.hold || 0)) / ds.total * 100 : null;
-      setKids(noteHost, D.recordedNote(sum), D.live(m) ? null : U.offline("Terminal and live order controls are disabled. Everything below is recorded data."));
+      /* honest banners ONLY when the system is actually down (operator:
+         never shown while the engine is live) */
+      const liveOk = D.live(m);
+      setKids(noteHost, liveOk ? null : D.recordedNote(sum),
+              liveOk ? null : U.offline("Terminal and live order controls are disabled. Everything below is recorded data."));
       paintVerdict(D_);
       paintStrip(D_);
       paintNow(D_);
