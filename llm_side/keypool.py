@@ -290,14 +290,17 @@ class KeyPoolProvider(LLMProvider):
         soon = [k.cooldown_until - now for k in self.keys
                 if not k.invalid and k.daily_until <= now
                 and k.cooldown_until > now]
-        if soon and min(soon) <= 45.0:
+        if soon:   # ANY cooldown (even >45s) must terminate here — falling
+            # through to _exhausted for long cooldowns created mutual
+            # recursion (RecursionError spam instead of an honest wait)
+            wait = int(min(soon)) + 1
             if now - self._last_wait_emit > 5.0:
                 self._last_wait_emit = now
                 self._emit("llm.quota.waiting",
                            {"pool": self.name,
-                            "retry_in_s": int(min(soon)) + 1})
+                            "retry_in_s": wait})
             raise LLMError(f"QUOTA_WAITING: all keys cooling down, "
-                           f"retry in {int(min(soon)) + 1}s")
+                           f"retry in {wait}s")
         return self._exhausted(tried)
 
     def _exhausted(self, tried: set) -> str:
