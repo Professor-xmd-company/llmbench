@@ -1164,6 +1164,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/llm/quota":
                 # Provider & Quota Monitor (docs/LLM-PROVIDERS.md §7)
                 return self._json(_agent_journal.quota_panel())
+            if path == "/api/autostart":
+                return self._json(_autostart_status())
             if path == "/api/agent-events/stream":
                 return self._sse_agent_events()
             if path.startswith("/api/export/"):
@@ -1185,6 +1187,20 @@ class Handler(BaseHTTPRequestHandler):
                        "application/json")
 
 
+AS_LOG = os.path.join(ROOT, "data", "autostart.log")
+
+
+def _as_log(msg: str) -> None:
+    """Progress journal for the Render engine autostart (see /api/autostart)."""
+    print("[autostart]", msg, flush=True)
+    try:
+        os.makedirs(os.path.dirname(AS_LOG), exist_ok=True)
+        with open(AS_LOG, "a") as f:
+            f.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
+    except Exception:                       # noqa: BLE001 — logging optional
+        pass
+
+
 def _ensure_engine_env():
     """Create the two engine venvs if missing (Render build command is
     fixed, so the server self-bootstraps with uv on first boot).
@@ -1195,12 +1211,27 @@ def _ensure_engine_env():
     bots_py = os.path.join(ROOT, ".venv-bots", "bin", "python")
     abides_py = os.path.join(ROOT, ".venv-abides", "bin", "python")
     if os.path.exists(bots_py) and os.path.exists(abides_py):
+        _as_log("venv cache hit (both venvs exist)")
         return bots_py, abides_py
     import shutil as _shutil
 
+    env = dict(os.environ, UV_NO_CACHE="1")
+
     def run(cmd):
-        print("[autostart] $", " ".join(str(c) for c in cmd), flush=True)
-        return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        _as_log("$ " + " ".join(str(c) for c in cmd))
+        try:
+            r = subprocess.run(cmd, cwd=ROOT, capture_output=True,
+                               text=True, env=env, timeout=1500)
+        except Exception as e:              # noqa: BLE001
+            _as_log(f"  !! spawn failed: {e}")
+            return None
+        if r.stdout:
+            _as_log("  " + r.stdout.strip()[-1500:].replace("\n", "\n  "))
+        if r.stderr:
+            _as_log("  stderr: " + r.stderr.strip()[-1500:]
+                    .replace("\n", "\n  "))
+        _as_log(f"  exit={r.returncode}")
+        return r
 
     run([sys.executable, "-m", "pip", "install", "--quiet",
          "--disable-pip-version-check", "uv"])
@@ -1225,6 +1256,36 @@ def _ensure_engine_env():
     return bots_py, abides_py
 
 
+def _autostart_status() -> dict:
+    """GET /api/autostart — does the engine bootstrap live? (Render debug)."""
+    marker = os.path.join(ROOT, "data", "engine_render.pid")
+    pid, alive = None, False
+    try:
+        if os.path.exists(marker):
+            pid = int(open(marker).read().strip())
+            os.kill(pid, 0)
+            alive = True
+    except Exception:                       # noqa: BLE001
+        pass
+    tail = []
+    if os.path.exists(AS_LOG):
+        try:
+            with open(AS_LOG) as f:
+                tail = f.readlines()[-40:]
+        except Exception:                   # noqa: BLE001
+            pass
+    return {
+        "render": bool(os.environ.get("RENDER")),
+        "engine_pid": pid,
+        "engine_alive": alive,
+        "bots_venv": os.path.exists(
+            os.path.join(ROOT, ".venv-bots", "bin", "python")),
+        "abides_venv": os.path.exists(
+            os.path.join(ROOT, ".venv-abides", "bin", "python")),
+        "log_tail": [ln.rstrip() for ln in tail],
+    }
+
+
 def _spawn_engine() -> None:
     """Run the trading engine alongside the dashboard (Render build).
 
@@ -1234,20 +1295,30 @@ def _spawn_engine() -> None:
     LLMBENCH_NO_ENGINE=1.  Local dev never autostarts (RENDER unset).
     """
     if os.environ.get("LLMBENCH_NO_ENGINE") == "1":
+        _as_log("disabled via LLMBENCH_NO_ENGINE")
         return
     marker = os.path.join(ROOT, "data", "engine_render.pid")
     try:                                    # already running?
         if os.path.exists(marker):
             os.kill(int(open(marker).read().strip()), 0)
-            print("[autostart] trading engine already running", flush=True)
+            _as_log("trading engine already running")
             return
     except Exception:                       # noqa: BLE001 — stale marker
         pass
+    _as_log(f"RENDER={os.environ.get('RENDER')!r} starting bootstrap")
+    try:
+        _spawn_engine_locked(marker)
+    except Exception:                       # noqa: BLE001
+        import traceback as _tb
+        _as_log("FATAL: " + _tb.format_exc()[-2000:])
+
+
+def _spawn_engine_locked(marker: str) -> None:
     bots_py, abides_py = _ensure_engine_env()
     if not os.path.exists(bots_py):
-        print("[autostart] engine venv missing after bootstrap — giving up",
-              flush=True)
+        _as_log("engine venv missing after bootstrap — giving up")
         return
+    _as_log(f"bootstrap done — bots={bots_py} abides={abides_py}")
     iters = str(int(os.environ.get("LLMBENCH_ENGINE_ITERS", "10000")))
     cmd = ("while true; do '" + bots_py + "' -u lumibot_side/run_benchmark.py "
            "--mode shared --iterations " + iters +
@@ -1265,8 +1336,7 @@ def _spawn_engine() -> None:
             f.write(str(p.pid))
     except Exception:                       # noqa: BLE001 — marker optional
         pass
-    print(f"[autostart] trading engine spawned (pid {p.pid}, "
-          f"python={bots_py})", flush=True)
+    _as_log(f"engine loop spawned (pid {p.pid}, python={bots_py})")
 
 
 def main() -> int:
