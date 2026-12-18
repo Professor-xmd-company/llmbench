@@ -1,13 +1,13 @@
 # Render free plan sleeps a web service after ~15 min without HTTP
 # traffic — every wake then costs a few minutes of engine bootstrap.
-# This ping hits the site every 10 minutes so it never idles out.
+# 2026-12-18: schedule DISABLED at user request (Render services are
+# suspended — nothing to keep awake). Re-enable the cron to resume.
 # (Public repo → scheduled workflows are free/unlimited; GH disables
 # them after 60 days without repo activity — any push re-activates.)
 name: Render keep-alive
 
 on:
-  schedule:
-    - cron: "*/10 * * * *"
+  # schedule: disabled 2026-12-18 (Render suspended)
   workflow_dispatch: {}
 
 jobs:
